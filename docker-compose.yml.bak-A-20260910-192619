@@ -1,0 +1,177 @@
+# ==============================================================================
+# Smart Contract Dev Pipeline 2.0 - Docker Compose
+# ==============================================================================
+# Fichier   : docker-compose.yml
+# Description : Orchestration des services conteneurisés du pipeline.
+#               Corrige l'erreur de syntaxe YAML et le doublon `services:`.
+#
+# Usage :
+#   docker compose up -d              # Démarrer tous les services
+#   docker compose up -d postgres redis chromadb anvil ollama
+#   docker compose logs -f api
+#   docker compose down -v            # Arrêter + supprimer volumes
+# ==============================================================================
+
+services:
+  # ============================================================================
+  # POSTGRESQL - Base de données principale
+  # ============================================================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: pipeline_postgres
+    environment:
+      POSTGRES_DB: pipeline
+      POSTGRES_USER: pipeline
+      POSTGRES_PASSWORD: pipeline
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pipeline"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================================
+  # REDIS - Cache et bus de messages
+  # ============================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: pipeline_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================================
+  # CHROMADB - Base vectorielle (RAG)
+  # NOTE: Port interne 8000, exposé sur 8001 en externe pour éviter le conflit
+  #       avec le service `api` qui utilise 8000.
+  # ============================================================================
+  chromadb:
+    image: chromadb/chroma:0.5.23
+    container_name: pipeline_chroma
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    environment:
+      - IS_PERSISTENT=TRUE
+      - PERSIST_DIRECTORY=/chroma/chroma
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/heartbeat')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ============================================================================
+  # ANVIL - Blockchain locale (Foundry)
+  # ============================================================================
+  anvil:
+    image: ghcr.io/foundry-rs/foundry:latest
+    container_name: pipeline_anvil
+    ports:
+      - "8545:8545"
+    environment:
+      ANVIL_IP_ADDR: "0.0.0.0"
+    command:
+      - "anvil"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8545"
+      - "--chain-id"
+      - "313133"
+      - "--block-time"
+      - "3"
+      - "--gas-price"
+      - "1"
+      - "--balance"
+      - "10000000000000000000000"
+    restart: unless-stopped
+
+  # ============================================================================
+  # OLLAMA - Modèles LLM locaux
+  # ============================================================================
+  # GPU : Détection automatique.
+  #   - Si NVIDIA Container Toolkit est installé → GPU utilisés
+  #   - Sinon → fallback CPU transparent
+  #
+  # Variables d'environnement (via .env) :
+  #   OLLAMA_NUM_GPU  : -1 (tous), 0 (CPU), N (N premiers GPU)
+  #   OLLAMA_KEEP_ALIVE : durée de rétention des modèles en mémoire
+  #   OLLAMA_HOST     : adresse d'écoute
+  # ============================================================================
+  ollama:
+    image: ollama/ollama:latest
+    container_name: pipeline_ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-5m}
+      - OLLAMA_HOST=0.0.0.0
+      - OLLAMA_NUM_GPU=${OLLAMA_NUM_GPU:--1}
+      - OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-1}
+    restart: unless-stopped
+    # Syntaxe GPU moderne (Docker Compose >= 2.30)
+    # `gpus: all` détecte automatiquement les GPU NVIDIA disponibles.
+    # Si aucun GPU n'est présent, le conteneur démarre en mode CPU.
+    gpus: ${OLLAMA_GPUS:-all}
+
+  # ============================================================================
+  # PIPELINE API - FastAPI + Agents Python
+  # ============================================================================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pipeline_api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://pipeline:pipeline@postgres:5432/pipeline
+      - REDIS_URL=redis://redis:6379/0
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+      - OLLAMA_URL=http://ollama:11434
+      - ETH_RPC_URL=http://anvil:8545
+    volumes:
+      - ./workspace:/app/workspace
+      - ./contracts:/app/contracts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      chromadb:
+        condition: service_healthy
+      anvil:
+        condition: service_started
+    restart: unless-stopped
+    command: >
+      uvicorn src.api.web_dashboard:app
+      --host 0.0.0.0
+      --port 8000
+      --reload
+
+# ==============================================================================
+# VOLUMES - Stockage persistant
+# ==============================================================================
+volumes:
+  postgres_data:
+  redis_data:
+  chroma_data:
+  ollama_data:

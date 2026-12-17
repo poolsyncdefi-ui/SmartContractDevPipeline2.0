@@ -2,7 +2,7 @@
   "environment": "development",
   "debug": true,
   "test_mode": false,
-  
+
   "database": {
     "url": "postgresql+asyncpg://pipeline:pipeline@localhost:5432/pipeline",
     "pool_size": 5,
@@ -11,7 +11,7 @@
     "pool_pre_ping": true,
     "pool_recycle": 3600
   },
-  
+
   "redis": {
     "url": "redis://localhost:6379/0",
     "max_connections": 10,
@@ -20,7 +20,7 @@
     "retry_on_timeout": true,
     "health_check_interval": 30
   },
-  
+
   "llm": {
     "ollama_url": "http://localhost:11434",
     "default_model": "deepseek-coder:6.7b-instruct",
@@ -32,10 +32,16 @@
     "top_k": 40,
     "repeat_penalty": 1.1,
     "num_ctx": 4096,
-    "num_gpu": 0,
+
+    "_comment_num_gpu": "Auto-détection GPU. -1 = tous les GPU disponibles, 0 = CPU uniquement, N = N premiers GPU. Surchargé par OLLAMA_NUM_GPU.",
+    "num_gpu": -1,
+
+    "_comment_num_thread": "Nombre de threads CPU pour l'inférence. 0 = auto-détection.",
+    "num_thread": 0,
+
     "use_mock": false
   },
-  
+
   "chroma": {
     "host": "localhost",
     "port": 8000,
@@ -44,7 +50,7 @@
     "max_batch_size": 100,
     "timeout": 30
   },
-  
+
   "api": {
     "host": "0.0.0.0",
     "port": 8000,
@@ -55,7 +61,7 @@
     "timeout": 60,
     "workers": 1
   },
-  
+
   "security": {
     "rate_limit_enabled": true,
     "rate_limit_requests": 100,
@@ -64,7 +70,7 @@
     "allowed_ips": [],
     "blocked_ips": []
   },
-  
+
   "logging": {
     "level": "INFO",
     "format": "colored",
@@ -73,7 +79,7 @@
     "file_backup_count": 5,
     "include_traceback": true
   },
-  
+
   "circuit_breaker": {
     "max_retries": 3,
     "timeout_seconds": 60,
@@ -81,7 +87,7 @@
     "failure_threshold": 5,
     "success_threshold": 2
   },
-  
+
   "pipeline": {
     "max_auto_debug_retries": 3,
     "verification_timeout": 300,
@@ -93,7 +99,7 @@
     "enable_metrics": true,
     "enable_tracing": false
   },
-  
+
   "github": {
     "username": "octocat",
     "repo": "smart-contract-pipeline",

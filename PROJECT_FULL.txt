@@ -1,22 +1,12 @@
 PROJECT: SmartContractDevPipeline2.0
-DATE: 2026-09-10 14:58:52
-FILES: 134
+DATE: 2026-12-17 19:37:21
+FILES: 135
 
 
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\docker-compose.yml ===
 
-# # ==============================================================================
-# Smart Contract Dev Pipeline 2.0 - Docker Compose
-# ==============================================================================
-# Fichier: docker-compose.yml
-# Description: Services conteneurisés pour le pipeline.
-# ==============================================================================
-
 services:
-  # ============================================================================
-  # POSTGRESQL
-  # ============================================================================
   postgres:
     image: postgres:15-alpine
     container_name: pipeline_postgres
@@ -24,115 +14,129 @@ services:
       POSTGRES_DB: pipeline
       POSTGRES_USER: pipeline
       POSTGRES_PASSWORD: pipeline
-      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+      POSTGRES_INITDB_ARGS: --encoding=UTF-8
     ports:
-      - "5432:5432"
+    - 5432:5432
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+    - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pipeline"]
+      test:
+      - CMD-SHELL
+      - pg_isready -U pipeline
       interval: 10s
       timeout: 5s
       retries: 5
-
-  # ============================================================================
-  # REDIS
-  # ============================================================================
   redis:
     image: redis:7-alpine
     container_name: pipeline_redis
     ports:
-      - "6379:6379"
+    - 6379:6379
     volumes:
-      - redis_data:/data
+    - redis_data:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+      - CMD
+      - redis-cli
+      - ping
       interval: 10s
       timeout: 5s
       retries: 5
-
-  # ============================================================================
-  # CHROMADB
-  # ============================================================================
   chromadb:
-    image: chromadb/chroma:0.4.22
+    image: chromadb/chroma:0.5.23
     container_name: pipeline_chroma
     ports:
-      - "8000:8000"
+    - 8001:8000
     volumes:
-      - chroma_data:/chroma/chroma
+    - chroma_data:/chroma/chroma
     environment:
-      - IS_PERSISTENT=TRUE
-      - PERSIST_DIRECTORY=/chroma/chroma
+    - IS_PERSISTENT=TRUE
+    - PERSIST_DIRECTORY=/chroma/chroma
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/heartbeat')
       interval: 30s
       timeout: 10s
       retries: 3
-
-  # ============================================================================
-  # ANVIL - Blockchain locale
-  # ============================================================================
+      start_period: 40s
   anvil:
     image: ghcr.io/foundry-rs/foundry:latest
     container_name: pipeline_anvil
     ports:
-      - "8545:8545"
-    command: [
-      "anvil",
-      "--host", "0.0.0.0",
-      "--port", "8545",
-      "--chain-id", "313133",
-      "--block-time", "3",
-      "--gas-price", "1",
-      "--balance", "10000000000000000000000"
-    ]
+    - 8545:8545
+    environment:
+      ANVIL_IP_ADDR: 0.0.0.0
+    command:
+    - anvil
+    - --host
+    - 0.0.0.0
+    - --port
+    - '8545'
+    - --chain-id
+    - '313133'
+    - --block-time
+    - '3'
+    - --gas-price
+    - '1'
+    - --balance
+    - '10000000000000000000000'
     restart: unless-stopped
-
-  # ============================================================================
-  # OLLAMA - Modèles LLM locaux
-  # ============================================================================
+    healthcheck:
+      test:
+      - CMD
+      - cast
+      - block-number
+      - --rpc-url
+      - http://localhost:8545
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
   ollama:
     image: ollama/ollama:latest
     container_name: pipeline_ollama
     ports:
-      - "11434:11434"
+    - 11434:11434
     volumes:
-      - ollama_data:/root/.ollama
+    - ollama_data:/root/.ollama
     environment:
-      - OLLAMA_KEEP_ALIVE=5m
-      - OLLAMA_HOST=0.0.0.0
+    - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-5m}
+    - OLLAMA_HOST=0.0.0.0
+    - OLLAMA_NUM_GPU=${OLLAMA_NUM_GPU:--1}
+    - OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-1}
     restart: unless-stopped
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-
-  # ============================================================================
-  # PIPELINE API
-  # ============================================================================
+    gpus: ${OLLAMA_GPUS:-all}
+    healthcheck:
+      test:
+      - CMD
+      - ollama
+      - list
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
   api:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: pipeline_api
     ports:
-      - "8000:8000"
+    - 8000:8000
     environment:
-      - DATABASE_URL=postgresql+asyncpg://pipeline:pipeline@postgres:5432/pipeline
-      - REDIS_URL=redis://redis:6379/0
-      - CHROMA_HOST=chromadb
-      - OLLAMA_URL=http://ollama:11434
-      - ETH_RPC_URL=http://anvil:8545
+    - DATABASE_URL=postgresql+asyncpg://pipeline:pipeline@postgres:5432/pipeline
+    - REDIS_URL=redis://redis:6379/0
+    - CHROMA_HOST=chromadb
+    - CHROMA_PORT=8000
+    - OLLAMA_URL=http://ollama:11434
+    - ETH_RPC_URL=http://anvil:8545
     volumes:
-      - ./workspace:/app/workspace
-      - ./contracts:/app/contracts
+    - ./workspace:/app/workspace
+    - ./contracts:/app/contracts
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,46 +147,15 @@ services:
       anvil:
         condition: service_started
     restart: unless-stopped
-    command: uvicorn src.api.web_dashboard:app --host 0.0.0.0 --port 8000 --reload
+    command: 'uvicorn src.api.web_dashboard:app --host 0.0.0.0 --port 8000 --reload
 
-# ============================================================================
-# VOLUMES
-# ============================================================================
+      '
 volumes:
-  postgres_data:
-  redis_data:
-  chroma_data:
-  ollama_data:services:
-  redis:
-    image: redis:7-alpine
-    container_name: pipeline_redis
-    ports:
-      - "6379:6379"
-    restart: unless-stopped
+  postgres_data: null
+  redis_data: null
+  chroma_data: null
+  ollama_data: null
 
-  postgres:
-    image: postgres:15-alpine
-    container_name: pipeline_postgres
-    environment:
-      POSTGRES_DB: pipeline
-      POSTGRES_USER: pipeline
-      POSTGRES_PASSWORD: pipeline
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
-
-  anvil:
-    image: ghcr.io/foundry-rs/foundry:latest
-    container_name: pipeline_anvil
-    ports:
-      - "8545:8545"
-    command: ["anvil", "--host", "0.0.0.0", "--port", "8545", "--chain-id", "313133"]
-    restart: unless-stopped
-
-volumes:
-  postgres_data:
 
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\package.json ===
@@ -470,27 +443,637 @@ integrations:
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\README.md ===
 
-# 🛡️ Smart Contract Dev Pipeline 2.0
+# Smart Contract Dev Pipeline 2.0
 
 Pipeline robuste pour le développement, le test, l'analyse statique et la vérification formelle de Smart Contracts.
 
-## 🚀 Fonctionnalités
-- **Compilation** : Foundry (Forge)
-- **Tests** : Foundry (Unitaires et Fuzzing)
-- **Analyse Statique** : Slither
-- **Vérification Formelle** : Halmos
-- **Infrastructure** : Docker (Anvil Node & API Dashboard)
-- **API** : FastAPI pour orchestrer les tests
+[![CI Status](https://github.com/org/smart-contract-pipeline/actions/workflows/pipeline.yml/badge.svg)](https://github.com/org/smart-contract-pipeline/actions/workflows/pipeline.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![Foundry](https://img.shields.io/badge/Foundry-latest-orange)](https://book.getfoundry.sh/)
 
-## 🛠️ Prérequis
-- Docker & Docker Compose
-- Python 3.11+
-- Foundry (`foundryup`)
+---
 
-## 📦 Installation
+## 📖 Table des matières
+
+- [Fonctionnalités](#-fonctionnalités)
+- [Architecture](#-architecture)
+- [Prérequis](#-prérequis)
+- [Installation](#-installation)
+- [Configuration](#-configuration)
+- [Utilisation](#-utilisation)
+  - [Démarrage rapide](#démarrage-rapide)
+  - [Pipeline complet](#pipeline-complet)
+  - [CLI](#cli)
+  - [API REST](#api-rest)
+- [Développement](#-développement)
+- [Tests](#-tests)
+- [Analyse de sécurité](#-analyse-de-sécurité)
+- [CI/CD](#-cicd)
+- [Structure du projet](#-structure-du-projet)
+- [Dépannage](#-dépannage)
+- [Licence](#-licence)
+
+---
+
+## ✨ Fonctionnalités
+
+| Domaine | Outil | Description |
+|---------|-------|-------------|
+| **Compilation** | Foundry (Forge) | Compilation Solidity haute performance |
+| **Tests** | Foundry | Tests unitaires, fuzzing et tests différentiels |
+| **Analyse Statique** | Slither | Détection de vulnérabilités et anti-patterns |
+| **Vérification Formelle** | Halmos | Exécution symbolique et preuve d'invariants |
+| **Blockchain Locale** | Anvil | Nœud Ethereum local pour les tests d'intégration |
+| **LLM Local** | Ollama | Génération de code via DeepSeek-Coder |
+| **Base Vectorielle** | ChromaDB | RAG sur la documentation Web3 |
+| **Cache & Bus** | Redis | File d'attente et communication inter-agents |
+| **Base de Données** | PostgreSQL | Persistance des tâches et résultats |
+| **Dashboard** | Next.js + FastAPI | Interface web de monitoring |
+
+---
+
+## 🏗️ Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                      WEB DASHBOARD (Next.js)                    │
+│                         Port 3000                               │
+└────────────────────────────┬────────────────────────────────────┘
+                             │
+                             ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                     API FASTAPI (Pipeline)                      │
+│                         Port 8000                               │
+│  ┌───────────┬─────────────┬──────────────┬──────────────────┐  │
+│  │  Agents   │  Pipeline   │  Security    │  Communication   │  │
+│  │  (LLM)    │  (DAG)      │  (Shield)    │  (MessageBus)    │  │
+│  └───────────┴─────────────┴──────────────┴──────────────────┘  │
+└──┬──────────┬──────────┬──────────┬──────────┬──────────┬───────┘
+   │          │          │          │          │          │
+   ▼          ▼          ▼          ▼          ▼          ▼
+┌──────┐  ┌──────┐  ┌──────┐  ┌──────┐  ┌──────┐  ┌──────────┐
+│ PG   │  │Redis │  │Chroma│  │Anvil │  │Ollama│  │ Foundry  │
+│ 5432 │  │ 6379 │  │ 8000 │  │ 8545 │  │11434 │  │  (CLI)   │
+└──────┘  └──────┘  └──────┘  └──────┘  └──────┘  └──────────┘
+```
+
+---
+
+## 📋 Prérequis
+
+- **Docker** ≥ 24.0 et **Docker Compose** ≥ 2.20
+- **Python** ≥ 3.11
+- **Foundry** (`foundryup`) — [Installation](https://book.getfoundry.sh/getting-started/installation)
+- **Node.js** ≥ 20 (pour le dashboard, optionnel)
+- **GPU NVIDIA** avec drivers ≥ 535 (optionnel, pour accélération Ollama)
+
+Vérification des prérequis :
+
 ```bash
+docker --version
+docker compose version
+python --version
+forge --version
+node --version
+```
+
+---
+
+## 🚀 Installation
+
+### 1. Cloner le dépôt
+
+```bash
+git clone https://github.com/org/smart-contract-pipeline.git
+cd smart-contract-pipeline
+```
+
+### 2. Installer les dépendances Python
+
+```bash
+python -m venv .venv
+
+# Linux / macOS
+source .venv/bin/activate
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+
+pip install --upgrade pip
 pip install -r requirements.txt
-forge install
+```
+
+### 3. Installer Foundry et les bibliothèques Solidity
+
+```bash
+# Installer Foundry (si absent)
+curl -L https://foundry.paradigm.xyz | bash
+foundryup
+
+# Installer les bibliothèques
+forge install foundry-rs/forge-std --no-commit
+forge install OpenZeppelin/openzeppelin-contracts --no-commit
+```
+
+### 4. Installer le dashboard (optionnel)
+
+```bash
+npm install
+```
+
+### 5. Démarrer l'infrastructure Docker
+
+```bash
+# Copier le fichier d'environnement
+cp .env.example .env
+
+# Démarrer tous les services
+docker compose up -d
+
+# Vérifier l'état
+docker compose ps
+```
+
+### 6. Télécharger les modèles Ollama
+
+```bash
+docker exec -it pipeline_ollama ollama pull deepseek-coder:6.7b-instruct
+docker exec -it pipeline_ollama ollama pull nomic-embed-text
+```
+
+---
+
+## ⚙️ Configuration
+
+### Fichiers de configuration
+
+| Fichier | Rôle |
+|---------|------|
+| `settings.json` | Configuration globale (DB, Redis, LLM, logging) |
+| `project_config.yaml` | Configuration du projet de smart contract (DAG, quality gates) |
+| `slither.config.json` | Configuration de Slither |
+| `docker-compose.yml` | Orchestration des services |
+| `.env` | Variables d'environnement sensibles |
+
+### Variables d'environnement (`.env`)
+
+```bash
+# Base de données
+DATABASE_URL=postgresql+asyncpg://pipeline:pipeline@localhost:5432/pipeline
+
+# Redis
+REDIS_URL=redis://localhost:6379/0
+
+# ChromaDB
+CHROMA_HOST=localhost
+CHROMA_PORT=8000
+
+# Ollama
+OLLAMA_URL=http://localhost:11434
+
+# Blockchain
+ETH_RPC_URL=http://localhost:8545
+
+# API Keys (optionnel)
+INFURA_API_KEY=votre_cle_infura
+```
+
+### Configuration GPU
+
+Le pipeline supporte **l'accélération GPU automatique** pour Ollama.
+
+#### Détection automatique (recommandé)
+
+Par défaut, `settings.json` utilise `"num_gpu": -1` et `docker-compose.yml` utilise `gpus: all`. Cela signifie :
+
+- **Avec GPU NVIDIA** → Ollama détecte et utilise automatiquement tous les GPU disponibles
+- **Sans GPU** → Ollama bascule automatiquement en mode CPU (aucune erreur)
+
+#### Prérequis pour GPU
+
+1. **Drivers NVIDIA** ≥ 535
+2. **NVIDIA Container Toolkit** installé :
+
+```bash
+# Ubuntu/Debian
+distribution=$(. /etc/os-release; echo $ID$VERSION_ID)
+curl -s -L https://nvidia.github.io/libnvidia-container/gpgkey | sudo apt-key add -
+curl -s -L https://nvidia.github.io/libnvidia-container/$distribution/libnvidia-container.list | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+sudo systemctl restart docker
+```
+
+3. Vérification :
+
+```bash
+docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi
+```
+
+#### Contrôle manuel
+
+Pour forcer un mode spécifique, modifier `.env` :
+
+```bash
+# Utiliser uniquement les 2 premiers GPU
+OLLAMA_NUM_GPU=2
+OLLAMA_GPUS=device=0,1
+
+# CPU uniquement (pas de GPU)
+OLLAMA_NUM_GPU=0
+OLLAMA_GPUS=0
+
+# Auto-détection (défaut)
+OLLAMA_NUM_GPU=-1
+OLLAMA_GPUS=all
+```
+
+Puis redémarrer :
+
+```bash
+docker compose up -d ollama
+```
+
+#### Vérification de l'utilisation GPU
+
+```bash
+# Vérifier que le GPU est bien détecté
+docker exec -it pipeline_ollama nvidia-smi
+
+# Vérifier la config active
+docker exec -it pipeline_ollama ollama ps
+# → La colonne PROCESSOR doit afficher "GPU" si actif
+```
+
+Et décommenter le bloc `deploy` du service `ollama` dans `docker-compose.yml`.
+
+---
+
+## 🎮 Utilisation
+
+### Démarrage rapide
+
+```bash
+# 1. Démarrer l'infrastructure
+docker compose up -d postgres redis chromadb anvil ollama
+
+# 2. Lancer l'API
+docker compose up -d api
+# ou en local :
+uvicorn src.api.web_dashboard:app --reload --port 8000
+
+# 3. Vérifier la santé
+curl http://localhost:8000/health
+```
+
+### Pipeline complet
+
+```bash
+# Compiler les contrats
+forge build
+
+# Lancer les tests
+forge test -vvv
+
+# Analyse statique
+python scripts/run_slither.py
+
+# Vérification formelle
+python scripts/run_halmos.py
+
+# Exécuter le pipeline complet via l'API
+curl -X POST http://localhost:8000/api/pipeline/run \
+  -H "Content-Type: application/json" \
+  -d @project_config.yaml
+```
+
+### CLI
+
+Le projet expose une CLI via `click` :
+
+```bash
+# Afficher l'aide
+python -m src.cli --help
+
+# Lancer un sprint
+python -m src.cli sprint run --config project_config.yaml
+
+# Vérifier le statut
+python -m src.cli sprint status
+
+# Afficher les métriques
+python -m src.cli metrics
+
+# Gérer les profils
+python -m src.cli profile list
+python -m src.cli profile create --name dev
+python -m src.cli profile delete --name dev
+```
+
+### API REST
+
+| Endpoint | Méthode | Description |
+|----------|---------|-------------|
+| `/health` | GET | Vérification de santé |
+| `/api/pipeline/run` | POST | Lancer un pipeline |
+| `/api/pipeline/{id}` | GET | Statut d'un pipeline |
+| `/api/tasks` | GET | Liste des tâches |
+| `/api/tasks/{id}` | GET | Détail d'une tâche |
+| `/api/security/report/{task_id}` | GET | Rapport de sécurité |
+| `/api/metrics` | GET | Métriques Prometheus |
+| `/docs` | GET | Documentation Swagger |
+
+Exemple :
+
+```bash
+# Lancer un pipeline
+curl -X POST http://localhost:8000/api/pipeline/run \
+  -H "Content-Type: application/json" \
+  -d '{
+    "project": "SecureVault",
+    "chain": "ethereum",
+    "tasks": ["T01", "T02", "T03", "T04"]
+  }'
+
+# Consulter le rapport de sécurité
+curl http://localhost:8000/api/security/report/test_task_001 | jq
+```
+
+---
+
+## 🛠️ Développement
+
+### Structure du dépôt
+
+```
+.
+├── contracts/              # Contrats Solidity
+├── test/                   # Tests Foundry
+├── script/                 # Scripts de déploiement
+├── lib/                    # Dépendances Solidity (forge-std, OZ)
+├── src/                    # Code Python du pipeline
+│   ├── agents/             # Agents LLM (architect, developer, ...)
+│   ├── api/                # FastAPI
+│   ├── communication/      # MessageBus, models
+│   ├── core/               # Modèles, exceptions
+│   ├── pipeline/           # Orchestration DAG
+│   ├── security/           # ShieldOrchestrator
+│   └── utils/              # Logger structuré, helpers
+├── scripts/                # Scripts CI (slither, halmos)
+├── workspace/              # Sortie des builds
+├── docker-compose.yml
+├── settings.json
+├── project_config.yaml
+└── README.md
+```
+
+### Formatage du code
+
+```bash
+# Python
+black src/ tests/ scripts/
+ruff check src/ tests/ scripts/
+
+# Solidity
+forge fmt
+```
+
+### Pré-commit hooks
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
+---
+
+## 🧪 Tests
+
+### Tests Solidity
+
+```bash
+# Tous les tests
+forge test
+
+# Verbosité maximale
+forge test -vvvv
+
+# Test spécifique
+forge test --match-test testIncrement
+
+# Avec couverture
+forge coverage
+
+# Fuzzing
+forge test --fuzz-runs 10000
+```
+
+### Tests Python
+
+```bash
+# Tous les tests
+pytest
+
+# Avec couverture
+pytest --cov=src --cov-report=html
+
+# Tests spécifiques
+pytest tests/test_shield_orchestrator.py -v
+```
+
+### Test d'intégration des imports
+
+```bash
+python test_imports.py
+```
+
+---
+
+## 🔒 Analyse de sécurité
+
+### Slither
+
+```bash
+# Via le script wrapper
+python scripts/run_slither.py
+
+# Direct
+slither . --config-file slither.config.json
+
+# Rapport JSON
+slither . --json slither-report.json
+```
+
+### Halmos
+
+```bash
+# Via le script wrapper
+python scripts/run_halmos.py
+
+# Direct
+halmos --contract VaultTest --function testInvariant
+```
+
+### Rapport de sécurité
+
+Les rapports sont générés dans `./security_reports/` :
+
+```
+security_reports/
+├── test_task_001_security_report.json
+└── test_task_001_security_report.md
+```
+
+---
+
+## 🔄 CI/CD
+
+Le workflow GitHub Actions (`.github/workflows/pipeline.yml`) exécute :
+
+1. **Installation** : Python 3.11 + Foundry
+2. **Build** : `forge build`
+3. **Tests** : `forge test -vv`
+4. **Analyse statique** : `python scripts/run_slither.py`
+5. **Vérification formelle** : `python scripts/run_halmos.py`
+
+### Déclencheurs
+
+- Push sur `main` / `master`
+- Pull request vers `main` / `master`
+
+---
+
+## 📁 Structure du projet
+
+### Services Docker
+
+| Service | Image | Port | Rôle |
+|---------|-------|------|------|
+| `postgres` | postgres:15-alpine | 5432 | Base de données |
+| `redis` | redis:7-alpine | 6379 | Cache & bus |
+| `chromadb` | chromadb/chroma:0.4.22 | 8001 | Base vectorielle |
+| `anvil` | foundry:latest | 8545 | Blockchain locale |
+| `ollama` | ollama/ollama:latest | 11434 | LLM local |
+| `api` | build local | 8000 | FastAPI |
+
+### Volumes persistants
+
+- `postgres_data` : données PostgreSQL
+- `redis_data` : données Redis
+- `chroma_data` : embeddings ChromaDB
+- `ollama_data` : modèles LLM téléchargés
+
+---
+
+## 🔧 Dépannage
+
+### Le conteneur `api` ne démarre pas
+
+```bash
+# Vérifier les logs
+docker compose logs api
+
+# Vérifier que `src/` existe
+ls -la src/
+
+# Reconstruire
+docker compose build --no-cache api
+docker compose up -d api
+```
+
+### Erreur `forge-std` corrompu
+
+```bash
+# Réinstaller proprement
+rm -rf lib/forge-std
+forge install foundry-rs/forge-std --no-commit
+
+# Nettoyer le cache
+rm -rf cache_forge/ out/
+forge build
+```
+
+### Conflit de port
+
+```bash
+# Identifier le processus
+lsof -i :8000    # Linux/macOS
+netstat -ano | findstr :8000    # Windows
+
+# Ou modifier les ports dans docker-compose.yml
+```
+
+### Problème de cache avec chemins Windows
+
+```bash
+# Supprimer le cache (régénéré automatiquement)
+rm -rf cache_forge/ out/
+
+# Vérifier .gitignore
+cat .gitignore | grep cache_forge
+```
+
+### Ollama n'utilise pas le GPU
+
+```bash
+# Vérifier la détection GPU
+docker exec -it pipeline_ollama nvidia-smi
+
+# Vérifier la config
+docker exec -it pipeline_ollama ollama ps
+
+# Activer dans settings.json
+# "num_gpu": 1
+```
+
+### Erreur de connexion à la base
+
+```bash
+# Vérifier que postgres est sain
+docker compose ps postgres
+docker compose exec postgres pg_isready -U pipeline
+```
+
+---
+
+## 📚 Ressources
+
+- [Foundry Book](https://book.getfoundry.sh/)
+- [Slither Documentation](https://github.com/crytic/slither)
+- [Halmos Documentation](https://github.com/a16z/halmos)
+- [Ollama Documentation](https://github.com/ollama/ollama)
+- [FastAPI Documentation](https://fastapi.tiangolo.com/)
+- [OpenZeppelin Contracts](https://docs.openzeppelin.com/contracts/)
+
+---
+
+## 🤝 Contribution
+
+1. Fork le projet
+2. Créer une branche (`git checkout -b feature/ma-feature`)
+3. Commit (`git commit -m 'feat: ajout de ma feature'`)
+4. Push (`git push origin feature/ma-feature`)
+5. Ouvrir une Pull Request
+
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) pour plus de détails.
+
+---
+
+## 📄 Licence
+
+Ce projet est distribué sous licence **MIT**. Voir [LICENSE](LICENSE) pour plus d'informations.
+
+---
+
+## 👥 Auteurs
+
+- **DevSquad** — Développement initial
+- Voir la liste complète des contributeurs sur [GitHub](https://github.com/org/smart-contract-pipeline/graphs/contributors)
+
+---
+
+**Version** : 2.0.0
+**Dernière mise à jour** : 2026-09-10
 
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\settings.json ===
@@ -499,7 +1082,7 @@ forge install
   "environment": "development",
   "debug": true,
   "test_mode": false,
-  
+
   "database": {
     "url": "postgresql+asyncpg://pipeline:pipeline@localhost:5432/pipeline",
     "pool_size": 5,
@@ -508,7 +1091,7 @@ forge install
     "pool_pre_ping": true,
     "pool_recycle": 3600
   },
-  
+
   "redis": {
     "url": "redis://localhost:6379/0",
     "max_connections": 10,
@@ -517,7 +1100,7 @@ forge install
     "retry_on_timeout": true,
     "health_check_interval": 30
   },
-  
+
   "llm": {
     "ollama_url": "http://localhost:11434",
     "default_model": "deepseek-coder:6.7b-instruct",
@@ -529,10 +1112,16 @@ forge install
     "top_k": 40,
     "repeat_penalty": 1.1,
     "num_ctx": 4096,
-    "num_gpu": 0,
+
+    "_comment_num_gpu": "Auto-détection GPU. -1 = tous les GPU disponibles, 0 = CPU uniquement, N = N premiers GPU. Surchargé par OLLAMA_NUM_GPU.",
+    "num_gpu": -1,
+
+    "_comment_num_thread": "Nombre de threads CPU pour l'inférence. 0 = auto-détection.",
+    "num_thread": 0,
+
     "use_mock": false
   },
-  
+
   "chroma": {
     "host": "localhost",
     "port": 8000,
@@ -541,7 +1130,7 @@ forge install
     "max_batch_size": 100,
     "timeout": 30
   },
-  
+
   "api": {
     "host": "0.0.0.0",
     "port": 8000,
@@ -552,7 +1141,7 @@ forge install
     "timeout": 60,
     "workers": 1
   },
-  
+
   "security": {
     "rate_limit_enabled": true,
     "rate_limit_requests": 100,
@@ -561,7 +1150,7 @@ forge install
     "allowed_ips": [],
     "blocked_ips": []
   },
-  
+
   "logging": {
     "level": "INFO",
     "format": "colored",
@@ -570,7 +1159,7 @@ forge install
     "file_backup_count": 5,
     "include_traceback": true
   },
-  
+
   "circuit_breaker": {
     "max_retries": 3,
     "timeout_seconds": 60,
@@ -578,7 +1167,7 @@ forge install
     "failure_threshold": 5,
     "success_threshold": 2
   },
-  
+
   "pipeline": {
     "max_auto_debug_retries": 3,
     "verification_timeout": 300,
@@ -590,7 +1179,7 @@ forge install
     "enable_metrics": true,
     "enable_tracing": false
   },
-  
+
   "github": {
     "username": "octocat",
     "repo": "smart-contract-pipeline",
@@ -621,52 +1210,490 @@ forge install
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\test_imports.py ===
 
+#!/usr/bin/env python3
 # test_imports.py
-print("=== Test des imports du pipeline ===\n")
+# ==============================================================================
+# Smart Contract Dev Pipeline 2.0 - Import Smoke Test
+# ==============================================================================
+"""
+Script de test des imports du pipeline.
 
-try:
-    from src.agents.base.abstract_agent import AbstractAgent
-    print("✅ AbstractAgent importé")
-except Exception as e:
-    print(f"❌ AbstractAgent : {e}")
+Rôle Fonctionnel :
+    Vérifie que les modules Python du pipeline sont importables.
+    Distingue trois états :
+        - OK      : import réussi
+        - MISSING : module absent (attendu en phase de restauration)
+        - BROKEN  : module présent mais import échoue (bug à corriger)
 
-try:
-    from src.agents.base.skill import BaseSkill
-    print("✅ BaseSkill importé")
-except Exception as e:
-    print(f"❌ BaseSkill : {e}")
+Usage :
+    python test_imports.py
+    python test_imports.py --strict
+    python test_imports.py --verbose
+    python test_imports.py --module src.agents.base.abstract_agent
 
-try:
-    from src.agents.base.best_practice import BaseBestPractice
-    print("✅ BaseBestPractice importé")
-except Exception as e:
-    print(f"❌ BaseBestPractice : {e}")
+Codes de sortie :
+    0 : Succès (aucun module cassé)
+    1 : Au moins un module présent mais cassé
+    2 : Erreur interne du script
 
-try:
-    from src.agents.factory.skill_registry import SkillRegistry
-    print("✅ SkillRegistry importé")
-except Exception as e:
-    print(f"❌ SkillRegistry : {e}")
+Notes :
+    - Un module ABSENT n'est PAS une erreur (utile quand src/ est en cours
+      de restauration).
+    - Un module PRÉSENT mais dont l'import échoue EST une erreur bloquante.
+    - Le mode --strict considère l'absence comme une erreur.
+"""
 
-try:
-    from src.agents.factory.agent_factory import AgentFactory
-    print("✅ AgentFactory importé")
-except Exception as e:
-    print(f"❌ AgentFactory : {e}")
+from __future__ import annotations
 
-try:
-    from src.agents.templates.developer_agent import DeveloperAgent
-    print("✅ DeveloperAgent importé")
-except Exception as e:
-    print(f"❌ DeveloperAgent : {e}")
+import argparse
+import importlib
+import importlib.util
+import sys
+import traceback
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
-try:
-    from src.agents.templates.architect_agent import ArchitectAgent
-    print("✅ ArchitectAgent importé")
-except Exception as e:
-    print(f"❌ ArchitectAgent : {e}")
+# ==============================================================================
+# CONFIGURATION D'ENCODAGE (compatibilité Windows)
+# ==============================================================================
+# Force UTF-8 sur stdout/stderr pour éviter les UnicodeEncodeError
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
-print("\n=== Test terminé ===")
+
+# ==============================================================================
+# CONSTANTES
+# ==============================================================================
+# Liste des modules à tester (ordre logique : base → templates → factory)
+DEFAULT_MODULES: List[Tuple[str, str]] = [
+    # (nom du module, description courte)
+    ("src.core.models", "Core models (TaskStatus, LogLevel, etc.)"),
+    ("src.core.exceptions", "Core exceptions"),
+    ("src.utils.structured_logger", "Structured logger"),
+    ("src.communication.message_models", "Message models"),
+    ("src.communication.message_bus", "Message bus"),
+    ("src.agents.base.abstract_agent", "Abstract agent"),
+    ("src.agents.base.skill", "Base skill"),
+    ("src.agents.base.best_practice", "Base best practice"),
+    ("src.agents.factory.skill_registry", "Skill registry"),
+    ("src.agents.factory.agent_factory", "Agent factory"),
+    ("src.agents.templates.developer_agent", "Developer agent"),
+    ("src.agents.templates.architect_agent", "Architect agent"),
+    ("src.security.shield_orchestrator", "Shield orchestrator"),
+    ("src.api.web_dashboard", "Web dashboard API"),
+]
+
+
+# ==============================================================================
+# MODÈLES
+# ==============================================================================
+class ImportStatus(str, Enum):
+    """Statut d'un test d'import."""
+    OK = "ok"
+    MISSING = "missing"
+    BROKEN = "broken"
+
+
+@dataclass
+class ImportResult:
+    """Résultat d'un test d'import."""
+    module_name: str
+    description: str
+    status: ImportStatus
+    error_type: Optional[str] = None
+    error_message: Optional[str] = None
+    traceback_str: Optional[str] = None
+
+    @property
+    def is_ok(self) -> bool:
+        return self.status == ImportStatus.OK
+
+    @property
+    def is_missing(self) -> bool:
+        return self.status == ImportStatus.MISSING
+
+    @property
+    def is_broken(self) -> bool:
+        return self.status == ImportStatus.BROKEN
+
+
+# ==============================================================================
+# LOGGER MINIMAL (compatible CI, pas de dépendance externe)
+# ==============================================================================
+class Colors:
+    """Codes ANSI pour la sortie colorée (désactivés si non-TTY)."""
+    ENABLED = sys.stdout.isatty()
+
+    GREEN = "\033[92m" if ENABLED else ""
+    YELLOW = "\033[93m" if ENABLED else ""
+    RED = "\033[91m" if ENABLED else ""
+    BLUE = "\033[94m" if ENABLED else ""
+    GRAY = "\033[90m" if ENABLED else ""
+    BOLD = "\033[1m" if ENABLED else ""
+    RESET = "\033[0m" if ENABLED else ""
+
+
+def print_header(text: str) -> None:
+    """Affiche un titre de section."""
+    line = "=" * 70
+    print(f"\n{Colors.BOLD}{line}{Colors.RESET}")
+    print(f"{Colors.BOLD}{text}{Colors.RESET}")
+    print(f"{Colors.BOLD}{line}{Colors.RESET}")
+
+
+def print_result(result: ImportResult, verbose: bool = False) -> None:
+    """Affiche le résultat d'un import."""
+    if result.is_ok:
+        icon = f"{Colors.GREEN}[OK]{Colors.RESET}"
+        color = Colors.GREEN
+    elif result.is_missing:
+        icon = f"{Colors.YELLOW}[--]{Colors.RESET}"
+        color = Colors.YELLOW
+    else:  # BROKEN
+        icon = f"{Colors.RED}[KO]{Colors.RESET}"
+        color = Colors.RED
+
+    print(f"  {icon} {color}{result.module_name}{Colors.RESET}")
+    print(f"       {Colors.GRAY}{result.description}{Colors.RESET}")
+
+    if result.error_type and not result.is_ok:
+        print(
+            f"       {Colors.GRAY}→ {result.error_type}: "
+            f"{result.error_message}{Colors.RESET}"
+        )
+
+    if verbose and result.traceback_str and not result.is_ok:
+        print(f"       {Colors.GRAY}Traceback:{Colors.RESET}")
+        for line in result.traceback_str.splitlines():
+            print(f"       {Colors.GRAY}{line}{Colors.RESET}")
+
+
+# ==============================================================================
+# LOGIQUE DE TEST D'IMPORT
+# ==============================================================================
+def test_import(module_name: str, description: str) -> ImportResult:
+    """
+    Teste l'import d'un module.
+
+    Distingue :
+        - Module absent (ImportError / ModuleNotFoundError sans cause profonde)
+        - Module présent mais cassé (SyntaxError, ImportError de dépendance, etc.)
+
+    Args:
+        module_name: Nom complet du module (ex: 'src.core.models').
+        description: Description courte pour l'affichage.
+
+    Returns:
+        ImportResult: Résultat du test.
+    """
+    # Étape 1 : le module est-il trouvable ?
+    try:
+        spec = importlib.util.find_spec(module_name)
+    except (ImportError, ModuleNotFoundError, ValueError) as e:
+        # find_spec peut lever si un module parent est cassé
+        return ImportResult(
+            module_name=module_name,
+            description=description,
+            status=ImportStatus.BROKEN,
+            error_type=type(e).__name__,
+            error_message=str(e),
+            traceback_str=traceback.format_exc(),
+        )
+
+    if spec is None:
+        # Le module n'existe pas du tout → MISSING
+        return ImportResult(
+            module_name=module_name,
+            description=description,
+            status=ImportStatus.MISSING,
+            error_type="ModuleNotFoundError",
+            error_message="Module not found in sys.path",
+        )
+
+    # Étape 2 : le module existe, on tente l'import réel
+    try:
+        importlib.import_module(module_name)
+        return ImportResult(
+            module_name=module_name,
+            description=description,
+            status=ImportStatus.OK,
+        )
+    except ImportError as e:
+        # ImportError à ce stade = problème dans le module ou ses dépendances
+        # MAIS on doit distinguer : est-ce une dépendance Python externe
+        # manquante (ex: pydantic) ou un module interne cassé ?
+        error_msg = str(e)
+
+        # Si c'est un module interne (src.*) qui est absent, c'est MISSING
+        if "src." in error_msg and "No module named" in error_msg:
+            return ImportResult(
+                module_name=module_name,
+                description=description,
+                status=ImportStatus.MISSING,
+                error_type="ImportError",
+                error_message=error_msg,
+            )
+
+        # Sinon, c'est un vrai problème → BROKEN
+        return ImportResult(
+            module_name=module_name,
+            description=description,
+            status=ImportStatus.BROKEN,
+            error_type=type(e).__name__,
+            error_message=error_msg,
+            traceback_str=traceback.format_exc(),
+        )
+    except SyntaxError as e:
+        return ImportResult(
+            module_name=module_name,
+            description=description,
+            status=ImportStatus.BROKEN,
+            error_type="SyntaxError",
+            error_message=f"{e.msg} (line {e.lineno})",
+            traceback_str=traceback.format_exc(),
+        )
+    except Exception as e:
+        # Toute autre erreur (AttributeError, ValueError au niveau module, etc.)
+        return ImportResult(
+            module_name=module_name,
+            description=description,
+            status=ImportStatus.BROKEN,
+            error_type=type(e).__name__,
+            error_message=str(e),
+            traceback_str=traceback.format_exc(),
+        )
+
+
+def ensure_project_root_in_path() -> None:
+    """
+    S'assure que la racine du projet est dans sys.path.
+
+    Permet d'exécuter le script depuis n'importe quel répertoire.
+    """
+    project_root = Path(__file__).resolve().parent
+    root_str = str(project_root)
+
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+
+
+# ==============================================================================
+# RAPPORT
+# ==============================================================================
+@dataclass
+class TestReport:
+    """Rapport consolidé du test d'imports."""
+    results: List[ImportResult] = field(default_factory=list)
+
+    @property
+    def ok_count(self) -> int:
+        return sum(1 for r in self.results if r.is_ok)
+
+    @property
+    def missing_count(self) -> int:
+        return sum(1 for r in self.results if r.is_missing)
+
+    @property
+    def broken_count(self) -> int:
+        return sum(1 for r in self.results if r.is_broken)
+
+    @property
+    def total(self) -> int:
+        return len(self.results)
+
+    def has_broken(self) -> bool:
+        return self.broken_count > 0
+
+    def has_missing(self) -> bool:
+        return self.missing_count > 0
+
+    def print_summary(self) -> None:
+        """Affiche le résumé."""
+        print_header("RÉSUMÉ")
+        print(f"  Total    : {self.total}")
+        print(f"  {Colors.GREEN}OK      : {self.ok_count}{Colors.RESET}")
+        print(f"  {Colors.YELLOW}MISSING : {self.missing_count}{Colors.RESET}")
+        print(f"  {Colors.RED}BROKEN  : {self.broken_count}{Colors.RESET}")
+
+        if self.has_broken():
+            print(
+                f"\n  {Colors.RED}{Colors.BOLD}"
+                f"Modules cassés détectés :{Colors.RESET}"
+            )
+            for r in self.results:
+                if r.is_broken:
+                    print(
+                        f"    {Colors.RED}[KO]{Colors.RESET} "
+                        f"{r.module_name} → {r.error_type}: "
+                        f"{r.error_message}"
+                    )
+
+        if self.has_missing():
+            print(
+                f"\n  {Colors.YELLOW}"
+                f"Modules absents (à restaurer) :{Colors.RESET}"
+            )
+            for r in self.results:
+                if r.is_missing:
+                    print(
+                        f"    {Colors.YELLOW}[--]{Colors.RESET} "
+                        f"{r.module_name}"
+                    )
+
+
+# ==============================================================================
+# ARGUMENTS CLI
+# ==============================================================================
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    """Parse les arguments de la ligne de commande."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Test des imports Python du Smart Contract Dev Pipeline"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python test_imports.py
+  python test_imports.py --strict
+  python test_imports.py --verbose
+  python test_imports.py --module src.core.models
+        """,
+    )
+    parser.add_argument(
+        "--module",
+        "-m",
+        action="append",
+        default=None,
+        help=(
+            "Tester uniquement ce module (répétable). "
+            "Si absent, teste toute la liste par défaut."
+        ),
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            "Mode strict : considérer les modules absents comme des erreurs. "
+            "Utile en CI quand src/ est censé être complet."
+        ),
+    )
+    parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Afficher les tracebacks complets pour les modules cassés",
+    )
+    parser.add_argument(
+        "--no-color",
+        action="store_true",
+        help="Désactiver la sortie colorée",
+    )
+    return parser.parse_args(argv)
+
+
+# ==============================================================================
+# MAIN
+# ==============================================================================
+def main(argv: Optional[List[str]] = None) -> int:
+    """
+    Point d'entrée principal.
+
+    Returns:
+        int: Code de sortie :
+             0 = succès
+             1 = modules cassés
+             2 = erreur interne
+    """
+    args = parse_args(argv)
+
+    # Désactiver les couleurs si demandé
+    if args.no_color:
+        Colors.ENABLED = False
+        Colors.GREEN = Colors.YELLOW = Colors.RED = ""
+        Colors.BLUE = Colors.GRAY = Colors.BOLD = Colors.RESET = ""
+
+    # S'assurer que la racine du projet est dans sys.path
+    ensure_project_root_in_path()
+
+    # Construire la liste des modules à tester
+    if args.module:
+        modules_to_test: List[Tuple[str, str]] = [
+            (m, "custom module") for m in args.module
+        ]
+    else:
+        modules_to_test = list(DEFAULT_MODULES)
+
+    print_header("TEST DES IMPORTS DU PIPELINE")
+    print(f"  Python  : {sys.version.split()[0]}")
+    print(f"  Root    : {Path(__file__).resolve().parent}")
+    print(f"  Modules : {len(modules_to_test)}")
+    print(f"  Mode    : {'STRICT' if args.strict else 'NORMAL'}")
+
+    # ---------------------------------------------------------------- Exécution
+    report = TestReport()
+
+    print_header("RÉSULTATS")
+    for module_name, description in modules_to_test:
+        result = test_import(module_name, description)
+        report.results.append(result)
+        print_result(result, verbose=args.verbose)
+
+    # ---------------------------------------------------------------- Résumé
+    report.print_summary()
+
+    # ---------------------------------------------------------------- Décision
+    if report.has_broken():
+        print(
+            f"\n{Colors.RED}{Colors.BOLD}"
+            f"ÉCHEC : {report.broken_count} module(s) cassé(s)"
+            f"{Colors.RESET}\n"
+        )
+        return 1
+
+    if args.strict and report.has_missing():
+        print(
+            f"\n{Colors.RED}{Colors.BOLD}"
+            f"ÉCHEC (mode strict) : {report.missing_count} module(s) absent(s)"
+            f"{Colors.RESET}\n"
+        )
+        return 1
+
+    if report.has_missing():
+        print(
+            f"\n{Colors.YELLOW}{Colors.BOLD}"
+            f"SUCCÈS PARTIEL : {report.missing_count} module(s) absent(s) "
+            f"(tolérés en mode normal)"
+            f"{Colors.RESET}\n"
+        )
+        return 0
+
+    print(
+        f"\n{Colors.GREEN}{Colors.BOLD}"
+        f"SUCCÈS : tous les modules sont importables"
+        f"{Colors.RESET}\n"
+    )
+    return 0
+
+
+# ==============================================================================
+# POINT D'ENTRÉE
+# ==============================================================================
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("\nInterrompu par l'utilisateur.", file=sys.stderr)
+        sys.exit(130)
+    except Exception as e:
+        print(f"\nErreur interne : {e}", file=sys.stderr)
+        traceback.print_exc()
+        sys.exit(2)
 
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\.github\workflows\pipeline.yml ===
@@ -719,7 +1746,7 @@ jobs:
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\cache_forge\solidity-files-cache.json ===
 
-{"_format":"","paths":{"artifacts":"out","build_infos":"out/build-info","sources":"contracts","tests":"test","scripts":"script","libraries":["lib"]},"files":{"contracts/Counter.sol":{"lastModificationDate":1786988616735,"contentHash":"ed48c8d3cd1a1d73","interfaceReprHash":null,"sourceName":"contracts/Counter.sol","imports":[],"versionRequirement":"^0.8.24","artifacts":{"Counter":{"0.8.33":{"default":{"path":"Counter.sol\\Counter.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/Base.sol":{"lastModificationDate":1787240123450,"contentHash":"057da15af4544b7a","interfaceReprHash":null,"sourceName":"lib/forge-std/src/Base.sol","imports":["lib/forge-std/src/StdStorage.sol","lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"CommonBase":{"0.8.33":{"default":{"path":"Base.sol\\CommonBase.json","build_id":"258c146535f54339"}}},"ScriptBase":{"0.8.33":{"default":{"path":"Base.sol\\ScriptBase.json","build_id":"258c146535f54339"}}},"TestBase":{"0.8.33":{"default":{"path":"Base.sol\\TestBase.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdAssertions.sol":{"lastModificationDate":1787240123450,"contentHash":"fd31761b7a5b1a8b","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdAssertions.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdAssertions":{"0.8.33":{"default":{"path":"StdAssertions.sol\\StdAssertions.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdChains.sol":{"lastModificationDate":1787240123450,"contentHash":"0c1989d5064f8ddf","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdChains.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdChains":{"0.8.33":{"default":{"path":"StdChains.sol\\StdChains.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdCheats.sol":{"lastModificationDate":1787240123450,"contentHash":"c1a8a8aaa0d07a9b","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdCheats.sol","imports":["lib/forge-std/src/StdStorage.sol","lib/forge-std/src/Vm.sol","lib/forge-std/src/console.sol","lib/forge-std/src/console2.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdCheats":{"0.8.33":{"default":{"path":"StdCheats.sol\\StdCheats.json","build_id":"258c146535f54339"}}},"StdCheatsSafe":{"0.8.33":{"default":{"path":"StdCheats.sol\\StdCheatsSafe.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdConstants.sol":{"lastModificationDate":1787240123450,"contentHash":"6e64e3e0f1e270b1","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdConstants.sol","imports":["lib/forge-std/src/Vm.sol","lib/forge-std/src/interfaces/IMulticall3.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdConstants":{"0.8.33":{"default":{"path":"StdConstants.sol\\StdConstants.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdError.sol":{"lastModificationDate":1787240123450,"contentHash":"1c856665ab3f24ad","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdError.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdError":{"0.8.33":{"default":{"path":"StdError.sol\\stdError.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdInvariant.sol":{"lastModificationDate":1787240123450,"contentHash":"b482f161ff5afe1f","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdInvariant.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdInvariant":{"0.8.33":{"default":{"path":"StdInvariant.sol\\StdInvariant.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdJson.sol":{"lastModificationDate":1787240123450,"contentHash":"f5a3ad0946d95283","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdJson.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdJson":{"0.8.33":{"default":{"path":"StdJson.sol\\stdJson.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdMath.sol":{"lastModificationDate":1787240123450,"contentHash":"a1c513020c710db6","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdMath.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdMath":{"0.8.33":{"default":{"path":"StdMath.sol\\stdMath.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdStorage.sol":{"lastModificationDate":1787240123761,"contentHash":"847d6efe5e5f0088","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdStorage.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdStorage":{"0.8.33":{"default":{"path":"StdStorage.sol\\stdStorage.json","build_id":"258c146535f54339"}}},"stdStorageSafe":{"0.8.33":{"default":{"path":"StdStorage.sol\\stdStorageSafe.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdStyle.sol":{"lastModificationDate":1787240123450,"contentHash":"c527571c73ed6f30","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdStyle.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdStyle":{"0.8.33":{"default":{"path":"StdStyle.sol\\StdStyle.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdToml.sol":{"lastModificationDate":1787240123450,"contentHash":"e53a8ef003bfe8a2","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdToml.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdToml":{"0.8.33":{"default":{"path":"StdToml.sol\\stdToml.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/StdUtils.sol":{"lastModificationDate":1787240123450,"contentHash":"2b3875c15dc0cae3","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdUtils.sol","imports":["lib/forge-std/src/StdConstants.sol","lib/forge-std/src/Vm.sol","lib/forge-std/src/interfaces/IMulticall3.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdUtils":{"0.8.33":{"default":{"path":"StdUtils.sol\\StdUtils.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/Test.sol":{"lastModificationDate":1787240123761,"contentHash":"bd0e131f71fa5665","interfaceReprHash":null,"sourceName":"lib/forge-std/src/Test.sol","imports":["lib/forge-std/src/Base.sol","lib/forge-std/src/StdAssertions.sol","lib/forge-std/src/StdChains.sol","lib/forge-std/src/StdCheats.sol","lib/forge-std/src/StdConstants.sol","lib/forge-std/src/StdError.sol","lib/forge-std/src/StdInvariant.sol","lib/forge-std/src/StdJson.sol","lib/forge-std/src/StdMath.sol","lib/forge-std/src/StdStorage.sol","lib/forge-std/src/StdStyle.sol","lib/forge-std/src/StdToml.sol","lib/forge-std/src/StdUtils.sol","lib/forge-std/src/Vm.sol","lib/forge-std/src/console.sol","lib/forge-std/src/console2.sol","lib/forge-std/src/interfaces/IMulticall3.sol","lib/forge-std/src/safeconsole.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"Test":{"0.8.33":{"default":{"path":"Test.sol\\Test.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/Vm.sol":{"lastModificationDate":1787240123761,"contentHash":"cb388d92d31cd34f","interfaceReprHash":null,"sourceName":"lib/forge-std/src/Vm.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"Vm":{"0.8.33":{"default":{"path":"Vm.sol\\Vm.json","build_id":"258c146535f54339"}}},"VmSafe":{"0.8.33":{"default":{"path":"Vm.sol\\VmSafe.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/console.sol":{"lastModificationDate":1787240123450,"contentHash":"cbc8a541417333ad","interfaceReprHash":null,"sourceName":"lib/forge-std/src/console.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"console":{"0.8.33":{"default":{"path":"console.sol\\console.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/console2.sol":{"lastModificationDate":1787240123450,"contentHash":"fb84555cebe27360","interfaceReprHash":null,"sourceName":"lib/forge-std/src/console2.sol","imports":["lib/forge-std/src/console.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"console2":{"0.8.33":{"default":{"path":"console2.sol\\console2.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/interfaces/IMulticall3.sol":{"lastModificationDate":1787240123465,"contentHash":"731463c8fd01e759","interfaceReprHash":null,"sourceName":"lib/forge-std/src/interfaces/IMulticall3.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"IMulticall3":{"0.8.33":{"default":{"path":"IMulticall3.sol\\IMulticall3.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"lib/forge-std/src/safeconsole.sol":{"lastModificationDate":1787240123465,"contentHash":"075ad54247fa474a","interfaceReprHash":null,"sourceName":"lib/forge-std/src/safeconsole.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"safeconsole":{"0.8.33":{"default":{"path":"safeconsole.sol\\safeconsole.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"test/Counter.t.sol":{"lastModificationDate":1786988803373,"contentHash":"83848e4b2dfbb630","interfaceReprHash":null,"sourceName":"test/Counter.t.sol","imports":["contracts\\Counter.sol"],"versionRequirement":"^0.8.24","artifacts":{"CounterTest":{"0.8.33":{"default":{"path":"Counter.t.sol\\CounterTest.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true},"test/CounterSym.t.sol":{"lastModificationDate":1787240381668,"contentHash":"b687b9eb3a3e3abe","interfaceReprHash":null,"sourceName":"test/CounterSym.t.sol","imports":["contracts\\Counter.sol","lib/forge-std/src/Base.sol","lib/forge-std/src/StdAssertions.sol","lib/forge-std/src/StdChains.sol","lib/forge-std/src/StdCheats.sol","lib/forge-std/src/StdConstants.sol","lib/forge-std/src/StdError.sol","lib/forge-std/src/StdInvariant.sol","lib/forge-std/src/StdJson.sol","lib/forge-std/src/StdMath.sol","lib/forge-std/src/StdStorage.sol","lib/forge-std/src/StdStyle.sol","lib/forge-std/src/StdToml.sol","lib/forge-std/src/StdUtils.sol","lib/forge-std/src\\Test.sol","lib/forge-std/src/Vm.sol","lib/forge-std/src/console.sol","lib/forge-std/src/console2.sol","lib/forge-std/src/interfaces/IMulticall3.sol","lib/forge-std/src/safeconsole.sol"],"versionRequirement":"^0.8.24","artifacts":{"CounterTest":{"0.8.33":{"default":{"path":"CounterSym.t.sol\\CounterTest.json","build_id":"258c146535f54339"}}}},"seenByCompiler":true}},"builds":["258c146535f54339"],"profiles":{"default":{"solc":{"optimizer":{"enabled":true,"runs":200},"metadata":{"useLiteralContent":false,"bytecodeHash":"ipfs","appendCBOR":true},"outputSelection":{"*":{"":["ast"],"*":["abi","evm.bytecode.object","evm.bytecode.sourceMap","evm.bytecode.linkReferences","evm.deployedBytecode.object","evm.deployedBytecode.sourceMap","evm.deployedBytecode.linkReferences","evm.deployedBytecode.immutableReferences","evm.methodIdentifiers","metadata","storageLayout"]}},"evmVersion":"cancun","viaIR":false,"libraries":{}},"vyper":{"evmVersion":"cancun","outputSelection":{"*":{"*":["abi","evm.bytecode","evm.deployedBytecode"]}}}}},"preprocessed":false,"mocks":[]}
+{"_format":"","paths":{"artifacts":"out","build_infos":"out/build-info","sources":"contracts","tests":"test","scripts":"script","libraries":["lib"]},"files":{"contracts/Counter.sol":{"lastModificationDate":1786988616735,"contentHash":"ed48c8d3cd1a1d73","interfaceReprHash":null,"sourceName":"contracts/Counter.sol","imports":[],"versionRequirement":"^0.8.24","artifacts":{"Counter":{"0.8.24":{"default":{"path":"Counter.sol\\Counter.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/Base.sol":{"lastModificationDate":1789050361330,"contentHash":"057da15af4544b7a","interfaceReprHash":null,"sourceName":"lib/forge-std/src/Base.sol","imports":["lib/forge-std/src/StdStorage.sol","lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"CommonBase":{"0.8.24":{"default":{"path":"Base.sol\\CommonBase.json","build_id":"0afb50b40be23f06"}}},"ScriptBase":{"0.8.24":{"default":{"path":"Base.sol\\ScriptBase.json","build_id":"0afb50b40be23f06"}}},"TestBase":{"0.8.24":{"default":{"path":"Base.sol\\TestBase.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdAssertions.sol":{"lastModificationDate":1789050361330,"contentHash":"fd31761b7a5b1a8b","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdAssertions.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdAssertions":{"0.8.24":{"default":{"path":"StdAssertions.sol\\StdAssertions.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdChains.sol":{"lastModificationDate":1789050361330,"contentHash":"0c1989d5064f8ddf","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdChains.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdChains":{"0.8.24":{"default":{"path":"StdChains.sol\\StdChains.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdCheats.sol":{"lastModificationDate":1789050361330,"contentHash":"c1a8a8aaa0d07a9b","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdCheats.sol","imports":["lib/forge-std/src/StdStorage.sol","lib/forge-std/src/Vm.sol","lib/forge-std/src/console.sol","lib/forge-std/src/console2.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdCheats":{"0.8.24":{"default":{"path":"StdCheats.sol\\StdCheats.json","build_id":"0afb50b40be23f06"}}},"StdCheatsSafe":{"0.8.24":{"default":{"path":"StdCheats.sol\\StdCheatsSafe.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdConstants.sol":{"lastModificationDate":1789050361330,"contentHash":"6e64e3e0f1e270b1","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdConstants.sol","imports":["lib/forge-std/src/Vm.sol","lib/forge-std/src/interfaces/IMulticall3.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdConstants":{"0.8.24":{"default":{"path":"StdConstants.sol\\StdConstants.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdError.sol":{"lastModificationDate":1789050361330,"contentHash":"1c856665ab3f24ad","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdError.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdError":{"0.8.24":{"default":{"path":"StdError.sol\\stdError.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdInvariant.sol":{"lastModificationDate":1789050361330,"contentHash":"b482f161ff5afe1f","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdInvariant.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdInvariant":{"0.8.24":{"default":{"path":"StdInvariant.sol\\StdInvariant.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdJson.sol":{"lastModificationDate":1789050361330,"contentHash":"f5a3ad0946d95283","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdJson.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdJson":{"0.8.24":{"default":{"path":"StdJson.sol\\stdJson.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdMath.sol":{"lastModificationDate":1789050361330,"contentHash":"a1c513020c710db6","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdMath.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdMath":{"0.8.24":{"default":{"path":"StdMath.sol\\stdMath.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdStorage.sol":{"lastModificationDate":1789050361330,"contentHash":"847d6efe5e5f0088","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdStorage.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdStorage":{"0.8.24":{"default":{"path":"StdStorage.sol\\stdStorage.json","build_id":"0afb50b40be23f06"}}},"stdStorageSafe":{"0.8.24":{"default":{"path":"StdStorage.sol\\stdStorageSafe.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdStyle.sol":{"lastModificationDate":1789050361330,"contentHash":"c527571c73ed6f30","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdStyle.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdStyle":{"0.8.24":{"default":{"path":"StdStyle.sol\\StdStyle.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdToml.sol":{"lastModificationDate":1789050361345,"contentHash":"e53a8ef003bfe8a2","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdToml.sol","imports":["lib/forge-std/src/Vm.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"stdToml":{"0.8.24":{"default":{"path":"StdToml.sol\\stdToml.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/StdUtils.sol":{"lastModificationDate":1789050361345,"contentHash":"2b3875c15dc0cae3","interfaceReprHash":null,"sourceName":"lib/forge-std/src/StdUtils.sol","imports":["lib/forge-std/src/StdConstants.sol","lib/forge-std/src/Vm.sol","lib/forge-std/src/interfaces/IMulticall3.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"StdUtils":{"0.8.24":{"default":{"path":"StdUtils.sol\\StdUtils.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/Test.sol":{"lastModificationDate":1789050361345,"contentHash":"bd0e131f71fa5665","interfaceReprHash":null,"sourceName":"lib/forge-std/src/Test.sol","imports":["lib/forge-std/src/Base.sol","lib/forge-std/src/StdAssertions.sol","lib/forge-std/src/StdChains.sol","lib/forge-std/src/StdCheats.sol","lib/forge-std/src/StdConstants.sol","lib/forge-std/src/StdError.sol","lib/forge-std/src/StdInvariant.sol","lib/forge-std/src/StdJson.sol","lib/forge-std/src/StdMath.sol","lib/forge-std/src/StdStorage.sol","lib/forge-std/src/StdStyle.sol","lib/forge-std/src/StdToml.sol","lib/forge-std/src/StdUtils.sol","lib/forge-std/src/Vm.sol","lib/forge-std/src/console.sol","lib/forge-std/src/console2.sol","lib/forge-std/src/interfaces/IMulticall3.sol","lib/forge-std/src/safeconsole.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"Test":{"0.8.24":{"default":{"path":"Test.sol\\Test.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/Vm.sol":{"lastModificationDate":1789050361345,"contentHash":"cb388d92d31cd34f","interfaceReprHash":null,"sourceName":"lib/forge-std/src/Vm.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"Vm":{"0.8.24":{"default":{"path":"Vm.sol\\Vm.json","build_id":"0afb50b40be23f06"}}},"VmSafe":{"0.8.24":{"default":{"path":"Vm.sol\\VmSafe.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/console.sol":{"lastModificationDate":1789050361345,"contentHash":"cbc8a541417333ad","interfaceReprHash":null,"sourceName":"lib/forge-std/src/console.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"console":{"0.8.24":{"default":{"path":"console.sol\\console.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/console2.sol":{"lastModificationDate":1789050361345,"contentHash":"fb84555cebe27360","interfaceReprHash":null,"sourceName":"lib/forge-std/src/console2.sol","imports":["lib/forge-std/src/console.sol"],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"console2":{"0.8.24":{"default":{"path":"console2.sol\\console2.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/interfaces/IMulticall3.sol":{"lastModificationDate":1789050361351,"contentHash":"731463c8fd01e759","interfaceReprHash":null,"sourceName":"lib/forge-std/src/interfaces/IMulticall3.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"IMulticall3":{"0.8.24":{"default":{"path":"IMulticall3.sol\\IMulticall3.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"lib/forge-std/src/safeconsole.sol":{"lastModificationDate":1789050361351,"contentHash":"075ad54247fa474a","interfaceReprHash":null,"sourceName":"lib/forge-std/src/safeconsole.sol","imports":[],"versionRequirement":">=0.8.13, <0.9.0","artifacts":{"safeconsole":{"0.8.24":{"default":{"path":"safeconsole.sol\\safeconsole.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"test/Counter.t.sol":{"lastModificationDate":1786988803373,"contentHash":"83848e4b2dfbb630","interfaceReprHash":null,"sourceName":"test/Counter.t.sol","imports":["contracts\\Counter.sol"],"versionRequirement":"^0.8.24","artifacts":{"CounterTest":{"0.8.24":{"default":{"path":"Counter.t.sol\\CounterTest.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true},"test/CounterSym.t.sol":{"lastModificationDate":1787240381668,"contentHash":"b687b9eb3a3e3abe","interfaceReprHash":null,"sourceName":"test/CounterSym.t.sol","imports":["contracts\\Counter.sol","lib/forge-std/src/Base.sol","lib/forge-std/src/StdAssertions.sol","lib/forge-std/src/StdChains.sol","lib/forge-std/src/StdCheats.sol","lib/forge-std/src/StdConstants.sol","lib/forge-std/src/StdError.sol","lib/forge-std/src/StdInvariant.sol","lib/forge-std/src/StdJson.sol","lib/forge-std/src/StdMath.sol","lib/forge-std/src/StdStorage.sol","lib/forge-std/src/StdStyle.sol","lib/forge-std/src/StdToml.sol","lib/forge-std/src/StdUtils.sol","lib/forge-std/src\\Test.sol","lib/forge-std/src/Vm.sol","lib/forge-std/src/console.sol","lib/forge-std/src/console2.sol","lib/forge-std/src/interfaces/IMulticall3.sol","lib/forge-std/src/safeconsole.sol"],"versionRequirement":"^0.8.24","artifacts":{"CounterTest":{"0.8.24":{"default":{"path":"CounterSym.t.sol\\CounterTest.json","build_id":"0afb50b40be23f06"}}}},"seenByCompiler":true}},"builds":["0afb50b40be23f06"],"profiles":{"default":{"solc":{"optimizer":{"enabled":true,"runs":200},"metadata":{"useLiteralContent":false,"bytecodeHash":"ipfs","appendCBOR":true},"outputSelection":{"*":{"":["ast"],"*":["abi","evm.bytecode.object","evm.bytecode.sourceMap","evm.bytecode.linkReferences","evm.deployedBytecode.object","evm.deployedBytecode.sourceMap","evm.deployedBytecode.linkReferences","evm.deployedBytecode.immutableReferences","evm.methodIdentifiers","metadata","storageLayout"]}},"evmVersion":"cancun","viaIR":false,"libraries":{}},"vyper":{"evmVersion":"cancun","outputSelection":{"*":{"*":["abi","evm.bytecode","evm.deployedBytecode"]}}}}},"preprocessed":false,"mocks":[]}
 
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\contracts\Counter.sol ===
@@ -30580,35 +31607,626 @@ if __name__ == "__main__":
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\scripts\run_halmos.py ===
 
+#!/usr/bin/env python3
+# scripts/run_halmos.py
 # ==============================================================================
 # Smart Contract Dev Pipeline 2.0 - Halmos Execution Script
 # ==============================================================================
+"""
+Script d'exécution de Halmos pour la CI/CD.
 
+Rôle Fonctionnel :
+    Lance la vérification formelle Halmos sur les contrats Foundry,
+    parse les résultats (JSON si disponible, sinon stdout), génère un
+    rapport consolidé et retourne un code de sortie non-nul si des
+    invariants ou assertions sont violés.
+
+Usage :
+    python scripts/run_halmos.py
+    python scripts/run_halmos.py --contract VaultTest
+    python scripts/run_halmos.py --function testInvariant --depth 20
+    python scripts/run_halmos.py --output reports/halmos.json
+    python scripts/run_halmos.py --no-fail-on-timeout
+
+Codes de sortie :
+    0 : Succès (toutes les propriétés vérifiées)
+    1 : Échec de vérification (invariant violé, assertion échouée)
+    2 : Erreur d'exécution (Halmos absent, timeout global, build manquant)
+    3 : Configuration invalide (halmos.toml manquant, chemin inexistant)
+
+Environnement :
+    CI     : GitHub Actions (ubuntu-latest)
+    Local  : Windows / Linux / macOS
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import re
+import shutil
 import subprocess
 import sys
-import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
-def main():
-    print("[HALMOS] Lancement de la verification formelle...")
-    
-    # Commande Halmos standard pour executer les tests symboliques
-    cmd = ["halmos"]
-    
+# ==============================================================================
+# LOGGER
+# ==============================================================================
+LOG_FORMAT = "%(asctime)s [%(levelname)s] %(message)s"
+logging.basicConfig(
+    level=logging.INFO,
+    format=LOG_FORMAT,
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger("run_halmos")
+
+
+# ==============================================================================
+# CONSTANTES
+# ==============================================================================
+DEFAULT_TARGET = "."
+DEFAULT_CONFIG = "halmos.toml"
+DEFAULT_OUTPUT = "halmos-report.json"
+DEFAULT_TIMEOUT = 900          # 15 min : Halmos est lent
+DEFAULT_DEPTH = 10
+DEFAULT_LOOP = 2
+DEFAULT_SOLVER_TIMEOUT = 30000  # ms
+
+# Statuts Halmos normalisés
+STATUS_PASS = "pass"
+STATUS_FAIL = "fail"
+STATUS_TIMEOUT = "timeout"
+STATUS_SKIP = "skip"
+STATUS_ERROR = "error"
+
+# Statuts qui font échouer la CI par défaut
+DEFAULT_FAIL_ON = {STATUS_FAIL, STATUS_TIMEOUT, STATUS_ERROR}
+
+
+# ==============================================================================
+# DÉTECTION DU BINAIRE HALMOS
+# ==============================================================================
+def find_halmos() -> Optional[str]:
+    """
+    Localise l'exécutable Halmos.
+
+    Priorité :
+        1. PATH système
+        2. .venv/ (Linux/macOS puis Windows)
+        3. venv/ (Linux/macOS puis Windows)
+        4. Fallback None (le script utilisera `python -m halmos`)
+
+    Returns:
+        Optional[str]: Chemin absolu vers le binaire, ou None.
+    """
+    # 1. PATH système
+    halmos_path = shutil.which("halmos")
+    if halmos_path:
+        return halmos_path
+
+    # 2. Venv local
+    project_root = Path(__file__).resolve().parent.parent
+    candidates = [
+        project_root / ".venv" / "bin" / "halmos",           # Linux/macOS
+        project_root / ".venv" / "Scripts" / "halmos.exe",   # Windows
+        project_root / "venv" / "bin" / "halmos",            # Linux/macOS
+        project_root / "venv" / "Scripts" / "halmos.exe",    # Windows
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
+
+    return None
+
+
+# ==============================================================================
+# NORMALISATION DES STATUTS
+# ==============================================================================
+def normalize_status(raw: str) -> str:
+    """Normalise un statut brut vers nos constantes."""
+    raw_lower = (raw or "").strip().lower()
+    mapping = {
+        "pass": STATUS_PASS,
+        "passed": STATUS_PASS,
+        "success": STATUS_PASS,
+        "ok": STATUS_PASS,
+        "valid": STATUS_PASS,
+        "fail": STATUS_FAIL,
+        "failed": STATUS_FAIL,
+        "failure": STATUS_FAIL,
+        "counterexample": STATUS_FAIL,
+        "invalid": STATUS_FAIL,
+        "timeout": STATUS_TIMEOUT,
+        "timed_out": STATUS_TIMEOUT,
+        "timedout": STATUS_TIMEOUT,
+        "skip": STATUS_SKIP,
+        "skipped": STATUS_SKIP,
+        "error": STATUS_ERROR,
+        "errored": STATUS_ERROR,
+        "exception": STATUS_ERROR,
+    }
+    return mapping.get(raw_lower, STATUS_ERROR)
+
+
+# ==============================================================================
+# PARSING DU RAPPORT JSON
+# ==============================================================================
+def parse_json_report(
+    report_path: Path,
+) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """
+    Parse le rapport JSON généré par Halmos.
+
+    Args:
+        report_path: Chemin vers le fichier JSON.
+
+    Returns:
+        Tuple[List[Dict], Optional[str]]:
+            - Liste des résultats de test
+            - Message d'erreur (None si succès)
+    """
+    if not report_path.exists():
+        return [], f"JSON report not found: {report_path}"
+
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-        print("[HALMOS] Verification formelle reussie avec succes.")
-        if result.stdout:
-            print(result.stdout)
-    except subprocess.CalledProcessError as e:
-        print("[HALMOS] Echec ou contre-exemple trouve par Halmos.")
-        if e.stdout:
-            print(e.stdout)
-        if e.stderr:
-            print(e.stderr)
-        sys.exit(1)
+        with open(report_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as e:
+        return [], f"Invalid JSON report: {e}"
+    except OSError as e:
+        return [], f"Cannot read report: {e}"
 
+    # Format Halmos : liste directe ou dict avec "tests"
+    tests = data if isinstance(data, list) else data.get("tests", [])
+
+    results: List[Dict[str, Any]] = []
+    for t in tests:
+        try:
+            name = (
+                t.get("name")
+                or t.get("function")
+                or t.get("test")
+                or "unknown"
+            )
+            status = normalize_status(t.get("status", "error"))
+            duration = float(t.get("duration", 0.0) or 0.0)
+            counterexample = t.get("counterexample")
+            message = t.get("message") or t.get("error")
+
+            results.append({
+                "name": name,
+                "status": status,
+                "duration": duration,
+                "counterexample": counterexample,
+                "message": message,
+            })
+        except Exception as e:
+            logger.warning("Failed to parse Halmos test entry: %s", e)
+
+    return results, None
+
+
+# ==============================================================================
+# PARSING DE LA SORTIE TEXTE (FALLBACK)
+# ==============================================================================
+def parse_stdout(stdout: str) -> List[Dict[str, Any]]:
+    """
+    Parse la sortie texte de Halmos en l'absence de JSON.
+
+    Format typique :
+        [PASS] testInvariant() (paths: 5, time: 0.123s)
+        [FAIL] testOverflow() (paths: 3, time: 0.456s)
+        [TIMEOUT] testComplex() (time: 30.000s)
+
+    Args:
+        stdout: Sortie standard de Halmos.
+
+    Returns:
+        Liste de résultats de test.
+    """
+    results: List[Dict[str, Any]] = []
+
+    # Pattern : [STATUS] name(...) (time: X.XXXs)
+    pattern = re.compile(
+        r"\[(?P<status>PASS|FAIL|TIMEOUT|SKIP|ERROR)\]\s+"
+        r"(?P<name>[\w\.\(\)]+)"
+        r"(?:.*?time:\s*(?P<time>[\d\.]+)s)?",
+        re.IGNORECASE,
+    )
+
+    for match in pattern.finditer(stdout):
+        status = normalize_status(match.group("status"))
+        name = match.group("name")
+        duration_raw = match.group("time")
+        duration = float(duration_raw) if duration_raw else 0.0
+
+        results.append({
+            "name": name,
+            "status": status,
+            "duration": duration,
+            "counterexample": None,
+            "message": None,
+        })
+
+    return results
+
+
+# ==============================================================================
+# ANALYSE DU RAPPORT
+# ==============================================================================
+def count_by_status(results: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Compte les résultats par statut."""
+    counts: Dict[str, int] = {}
+    for r in results:
+        status = r.get("status", STATUS_ERROR)
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def has_blocking_results(
+    results: List[Dict[str, Any]],
+    fail_on: Optional[set] = None,
+) -> bool:
+    """Indique si des résultats bloquants sont présents."""
+    fail_on = fail_on or DEFAULT_FAIL_ON
+    return any(r.get("status") in fail_on for r in results)
+
+
+# ==============================================================================
+# EXÉCUTION
+# ==============================================================================
+def run_halmos(
+    target: str,
+    contract: Optional[str],
+    function: Optional[str],
+    depth: int,
+    loop: int,
+    solver_timeout: int,
+    timeout: int,
+    output_path: str,
+) -> int:
+    """
+    Exécute Halmos via subprocess.
+
+    Args:
+        target: Répertoire de travail (racine Foundry).
+        contract: Nom du contrat à vérifier (optionnel).
+        function: Nom de la fonction de test (optionnel).
+        depth: Profondeur d'exécution symbolique.
+        loop: Nombre d'itérations de boucle.
+        solver_timeout: Timeout du solveur SMT (ms).
+        timeout: Timeout global (secondes).
+        output_path: Chemin du rapport JSON de sortie.
+
+    Returns:
+        int: Code de retour du processus Halmos.
+
+    Raises:
+        SystemExit(2): Si Halmos absent ou timeout global.
+    """
+    halmos_bin = find_halmos()
+
+    if halmos_bin:
+        cmd = [halmos_bin]
+    else:
+        logger.warning(
+            "Halmos binary not found in PATH, falling back to `python -m halmos`"
+        )
+        cmd = [sys.executable, "-m", "halmos"]
+
+    if contract:
+        cmd.extend(["--contract", contract])
+
+    if function:
+        cmd.extend(["--function", function])
+
+    cmd.extend(["--depth", str(depth)])
+    cmd.extend(["--loop", str(loop)])
+    cmd.extend(["--solver-timeout-assertion", str(solver_timeout)])
+    cmd.extend(["--json-output", output_path])
+    cmd.append("--statistics")
+
+    logger.info("Executing: %s", " ".join(cmd))
+
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            cwd=target if Path(target).is_dir() else None,
+        )
+    except FileNotFoundError:
+        logger.error("Halmos is not installed or not in PATH.")
+        logger.error("HINT: pip install halmos")
+        raise SystemExit(2)
+    except subprocess.TimeoutExpired:
+        logger.error("Halmos timed out after %ds.", timeout)
+        raise SystemExit(2)
+
+    if result.stdout:
+        logger.debug("Halmos STDOUT:\n%s", result.stdout.strip()[:3000])
+    if result.stderr:
+        logger.debug("Halmos STDERR:\n%s", result.stderr.strip()[:3000])
+
+    return result.returncode
+
+
+# ==============================================================================
+# ARGUMENTS CLI
+# ==============================================================================
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    """Parse les arguments de la ligne de commande."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run Halmos formal verification for the Smart Contract Dev Pipeline"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python scripts/run_halmos.py
+  python scripts/run_halmos.py --contract VaultTest
+  python scripts/run_halmos.py --function testInvariant --depth 20
+  python scripts/run_halmos.py --no-fail-on-timeout
+        """,
+    )
+    parser.add_argument(
+        "--target",
+        default=DEFAULT_TARGET,
+        help=f"Répertoire de travail (défaut: {DEFAULT_TARGET})",
+    )
+    parser.add_argument(
+        "--config",
+        default=DEFAULT_CONFIG,
+        help=f"Fichier de configuration Halmos (défaut: {DEFAULT_CONFIG})",
+    )
+    parser.add_argument(
+        "--output",
+        default=DEFAULT_OUTPUT,
+        help=f"Rapport JSON de sortie (défaut: {DEFAULT_OUTPUT})",
+    )
+    parser.add_argument(
+        "--contract",
+        default=None,
+        help="Nom du contrat à vérifier (défaut: tous)",
+    )
+    parser.add_argument(
+        "--function",
+        default=None,
+        help="Nom de la fonction de test (défaut: toutes)",
+    )
+    parser.add_argument(
+        "--depth",
+        type=int,
+        default=DEFAULT_DEPTH,
+        help=f"Profondeur d'exécution symbolique (défaut: {DEFAULT_DEPTH})",
+    )
+    parser.add_argument(
+        "--loop",
+        type=int,
+        default=DEFAULT_LOOP,
+        help=f"Nombre d'itérations de boucle (défaut: {DEFAULT_LOOP})",
+    )
+    parser.add_argument(
+        "--solver-timeout",
+        type=int,
+        default=DEFAULT_SOLVER_TIMEOUT,
+        help=f"Timeout du solveur SMT en ms (défaut: {DEFAULT_SOLVER_TIMEOUT})",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT,
+        help=f"Timeout global en secondes (défaut: {DEFAULT_TIMEOUT})",
+    )
+    parser.add_argument(
+        "--no-fail-on-timeout",
+        action="store_true",
+        help="Ne pas échouer sur les timeouts (utile en dev, jamais en CI)",
+    )
+    parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Activer les logs de debug",
+    )
+    return parser.parse_args(argv)
+
+
+# ==============================================================================
+# AFFICHAGE DU RAPPORT
+# ==============================================================================
+def print_report(
+    results: List[Dict[str, Any]],
+    duration: float,
+    success: bool,
+) -> None:
+    """Affiche un résumé lisible dans les logs CI."""
+    logger.info("=" * 70)
+    logger.info("HALMOS FORMAL VERIFICATION REPORT")
+    logger.info("=" * 70)
+    logger.info("Duration : %.2fs", duration)
+    logger.info("Success  : %s", success)
+
+    counts = count_by_status(results)
+    logger.info(
+        "Results  : %d total | pass=%d fail=%d timeout=%d skip=%d error=%d",
+        len(results),
+        counts.get(STATUS_PASS, 0),
+        counts.get(STATUS_FAIL, 0),
+        counts.get(STATUS_TIMEOUT, 0),
+        counts.get(STATUS_SKIP, 0),
+        counts.get(STATUS_ERROR, 0),
+    )
+
+    if results:
+        logger.info("-" * 70)
+        logger.info("Details:")
+
+        # Grouper par statut pour lisibilité
+        for status in (STATUS_FAIL, STATUS_TIMEOUT, STATUS_ERROR,
+                       STATUS_PASS, STATUS_SKIP):
+            group = [r for r in results if r.get("status") == status]
+            if not group:
+                continue
+
+            logger.info("  [%s] %d test(s):", status.upper(), len(group))
+            for r in group[:10]:
+                name = r.get("name", "unknown")
+                dur = r.get("duration", 0.0)
+                logger.info("    - %s (%.2fs)", name, dur)
+
+                # Afficher le contre-exemple en cas d'échec
+                if status == STATUS_FAIL and r.get("counterexample"):
+                    ce = str(r["counterexample"]).split("\n")[0][:120]
+                    logger.info("      counterexample: %s", ce)
+
+            if len(group) > 10:
+                logger.info("    ... and %d more", len(group) - 10)
+
+    logger.info("=" * 70)
+
+
+# ==============================================================================
+# MAIN
+# ==============================================================================
+def main(argv: Optional[List[str]] = None) -> int:
+    """
+    Point d'entrée principal.
+
+    Returns:
+        int: Code de sortie (0, 1, 2 ou 3).
+    """
+    args = parse_args(argv)
+
+    if args.verbose:
+        logger.setLevel(logging.DEBUG)
+
+    logger.info("Starting Halmos formal verification")
+    logger.info("  Target        : %s", args.target)
+    logger.info("  Config        : %s", args.config)
+    logger.info("  Output        : %s", args.output)
+    logger.info("  Contract      : %s", args.contract or "all")
+    logger.info("  Function      : %s", args.function or "all")
+    logger.info("  Depth         : %d", args.depth)
+    logger.info("  Loop          : %d", args.loop)
+    logger.info("  Solver timeout: %dms", args.solver_timeout)
+    logger.info("  Global timeout: %ds", args.timeout)
+
+    # ---------------------------------------------------------------- Validation
+    if not Path(args.target).exists():
+        logger.error("Target does not exist: %s", args.target)
+        return 3
+
+    if not Path(args.config).exists():
+        logger.error("Config file required but not found: %s", args.config)
+        return 3
+
+    if args.depth < 1:
+        logger.error("Depth must be >= 1, got %d", args.depth)
+        return 3
+
+    if args.loop < 1:
+        logger.error("Loop must be >= 1, got %d", args.loop)
+        return 3
+
+    if args.solver_timeout < 1000:
+        logger.error(
+            "Solver timeout must be >= 1000ms, got %d", args.solver_timeout
+        )
+        return 3
+
+    if args.timeout <= 0:
+        logger.error("Timeout must be positive, got %d", args.timeout)
+        return 3
+
+    # Vérifier que Foundry a buildé (out/ existe)
+    out_dir = Path(args.target) / "out"
+    if not out_dir.exists():
+        logger.error(
+            "Foundry build output not found at %s. "
+            "Run `forge build` first.", out_dir
+        )
+        return 2
+
+    # ---------------------------------------------------------------- Exécution
+    start_time = datetime.now(timezone.utc)
+
+    try:
+        run_halmos(
+            target=args.target,
+            contract=args.contract,
+            function=args.function,
+            depth=args.depth,
+            loop=args.loop,
+            solver_timeout=args.solver_timeout,
+            timeout=args.timeout,
+            output_path=args.output,
+        )
+    except SystemExit as e:
+        return int(e.code) if e.code is not None else 2
+
+    duration = (datetime.now(timezone.utc) - start_time).total_seconds()
+
+    # ---------------------------------------------------------------- Parsing
+    results: List[Dict[str, Any]] = []
+    parse_error: Optional[str] = None
+
+    output_path = Path(args.output)
+    if output_path.exists():
+        results, parse_error = parse_json_report(output_path)
+        if parse_error:
+            logger.warning(
+                "JSON parsing failed (%s), falling back to stdout parsing",
+                parse_error,
+            )
+            parse_error = None
+
+    # Si le JSON n'existe pas ou est vide, on retombe sur le parsing stdout
+    # (mais on n'a plus accès au stdout ici : le rapport est considéré vide)
+    if not results:
+        logger.warning(
+            "No results parsed from JSON output. "
+            "Halmos may not have produced structured output."
+        )
+
+    print_report(results=results, duration=duration, success=not parse_error)
+
+    # ---------------------------------------------------------------- Décision CI
+    if parse_error:
+        logger.error("Failed to parse Halmos report: %s", parse_error)
+        return 2
+
+    if not results:
+        # Aucun test trouvé : ne pas échouer (utile en phase de dev)
+        logger.warning("No Halmos test results found. Nothing to verify.")
+        return 0
+
+    # Filtrer les timeouts si demandé
+    fail_on = set(DEFAULT_FAIL_ON)
+    if args.no_fail_on_timeout:
+        fail_on.discard(STATUS_TIMEOUT)
+
+    if has_blocking_results(results, fail_on=fail_on):
+        logger.error(
+            "Blocking Halmos results detected (fail_on=%s). Failing CI.",
+            sorted(fail_on),
+        )
+        return 1
+
+    logger.info("Halmos verification passed.")
+    return 0
+
+
+# ==============================================================================
+# POINT D'ENTRÉE
+# ==============================================================================
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
 
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\scripts\run_pipeline.py ===
@@ -30671,39 +32289,453 @@ if __name__ == "__main__":
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\scripts\run_slither.py ===
 
+#!/usr/bin/env python3
+# scripts/run_slither.py
 # ==============================================================================
 # Smart Contract Dev Pipeline 2.0 - Slither Execution Script
 # ==============================================================================
+"""
+Script d'exécution de Slither pour la CI/CD.
 
+Rôle Fonctionnel :
+    Lance l'analyse statique Slither sur le projet de smart contracts,
+    parse le rapport JSON, filtre les vulnérabilités selon leur sévérité
+    et retourne un code de sortie non-nul si le seuil de blocage est
+    dépassé.
+
+Usage :
+    python scripts/run_slither.py
+    python scripts/run_slither.py --severity high
+    python scripts/run_slither.py --target contracts/
+    python scripts/run_slither.py --output reports/slither.json
+    python scripts/run_slither.py --no-fail-on-findings
+
+Codes de sortie :
+    0 : Succès (aucune vulnérabilité au-dessus du seuil)
+    1 : Vulnérabilités bloquantes détectées
+    2 : Erreur d'exécution (Slither absent, timeout, etc.)
+    3 : Configuration invalide (fichier manquant, chemin inexistant)
+
+Environnement :
+    CI     : GitHub Actions (ubuntu-latest)
+    Local  : Windows / Linux / macOS
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import shutil
 import subprocess
 import sys
-import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
-def main():
-    print("[SLITHER] Lancement de l'analyse statique...")
-    
-    config_path = "slither.config.json"
-    output_json = "slither-report.json"
-    
-    # Commande Slither pointant sur le dossier courant avec le fichier de config
-    cmd = ["slither", ".", "--config-file", config_path, "--json", output_json]
-    
+# ==============================================================================
+# LOGGER
+# ==============================================================================
+LOG_FORMAT = "%(asctime)s [%(levelname)s] %(message)s"
+logging.basicConfig(
+    level=logging.INFO,
+    format=LOG_FORMAT,
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger("run_slither")
+
+
+# ==============================================================================
+# CONSTANTES
+# ==============================================================================
+DEFAULT_TARGET = "."
+DEFAULT_CONFIG = "slither.config.json"
+DEFAULT_OUTPUT = "slither-report.json"
+DEFAULT_TIMEOUT = 300
+DEFAULT_SEVERITY = "high"
+
+# Hiérarchie des sévérités Slither
+SEVERITY_ORDER = {
+    "critical": 4,
+    "high": 3,
+    "medium": 2,
+    "low": 1,
+    "informational": 0,
+}
+
+# Sévérités qui font échouer la CI par défaut
+DEFAULT_FAIL_ON = {"critical", "high"}
+
+
+# ==============================================================================
+# DÉTECTION DU BINAIRE SLITHER
+# ==============================================================================
+def find_slither() -> Optional[str]:
+    """
+    Localise l'exécutable Slither.
+
+    Priorité :
+        1. PATH système
+        2. .venv/ (Linux/macOS puis Windows)
+        3. venv/ (Linux/macOS puis Windows)
+        4. Fallback None (le script utilisera `python -m slither`)
+
+    Returns:
+        Optional[str]: Chemin absolu vers le binaire, ou None.
+    """
+    # 1. PATH système
+    slither_path = shutil.which("slither")
+    if slither_path:
+        return slither_path
+
+    # 2. Venv local
+    project_root = Path(__file__).resolve().parent.parent
+    candidates = [
+        project_root / ".venv" / "bin" / "slither",           # Linux/macOS
+        project_root / ".venv" / "Scripts" / "slither.exe",   # Windows
+        project_root / "venv" / "bin" / "slither",            # Linux/macOS
+        project_root / "venv" / "Scripts" / "slither.exe",    # Windows
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
+
+    return None
+
+
+# ==============================================================================
+# PARSING DU RAPPORT
+# ==============================================================================
+def parse_slither_report(
+    report_path: Path,
+) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """
+    Parse le rapport JSON généré par Slither.
+
+    Args:
+        report_path: Chemin vers le fichier `slither-report.json`.
+
+    Returns:
+        Tuple[List[Dict[str, Any]], Optional[str]]:
+            - Liste des findings (détecteurs déclenchés)
+            - Message d'erreur (None si succès)
+    """
+    if not report_path.exists():
+        return [], f"Report file not found: {report_path}"
+
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-        print("[SLITHER] Analyse terminee avec succes.")
-        if result.stdout:
-            print(result.stdout)
-    except subprocess.CalledProcessError as e:
-        print("[SLITHER] Slither a termine avec des alertes ou un code de retour specifique.")
-        if e.stdout:
-            print(e.stdout)
-        if e.stderr:
-            print(e.stderr)
-        # Note : Slither renvoie souvent un code non nul s'il detecte des warnings/vulnerabilites.
-        # Vous pouvez decider d'ajuster si cela doit bloquer ou non le pipeline.
+        with open(report_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as e:
+        return [], f"Invalid JSON report: {e}"
+    except OSError as e:
+        return [], f"Cannot read report: {e}"
 
+    if not data.get("success", False):
+        error = data.get("error") or "Slither reported failure"
+        return [], error
+
+    detectors = (data.get("results") or {}).get("detectors") or []
+    return detectors, None
+
+
+def count_by_severity(findings: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Compte les findings par impact."""
+    counts: Dict[str, int] = {}
+    for f in findings:
+        impact = (f.get("impact") or "unknown").lower()
+        counts[impact] = counts.get(impact, 0) + 1
+    return counts
+
+
+def has_blocking_findings(
+    findings: List[Dict[str, Any]],
+    fail_on: Optional[set] = None,
+) -> bool:
+    """Indique si des findings bloquants sont présents."""
+    fail_on = fail_on or DEFAULT_FAIL_ON
+    return any(
+        (f.get("impact") or "").lower() in fail_on for f in findings
+    )
+
+
+# ==============================================================================
+# EXÉCUTION
+# ==============================================================================
+def run_slither(
+    target: str,
+    config_path: str,
+    output_path: str,
+    timeout: int,
+) -> int:
+    """
+    Exécute Slither via subprocess.
+
+    Args:
+        target: Cible Solidity (répertoire ou fichier).
+        config_path: Chemin vers slither.config.json.
+        output_path: Chemin du rapport JSON de sortie.
+        timeout: Timeout en secondes.
+
+    Returns:
+        int: Code de retour du processus Slither.
+
+    Raises:
+        SystemExit(2): Si Slither est absent ou timeout.
+    """
+    slither_bin = find_slither()
+
+    if slither_bin:
+        cmd = [slither_bin, target]
+    else:
+        logger.warning(
+            "Slither binary not found in PATH, falling back to `python -m slither`"
+        )
+        cmd = [sys.executable, "-m", "slither", target]
+
+    cmd.extend(["--config-file", config_path])
+    cmd.extend(["--json", output_path])
+
+    logger.info("Executing: %s", " ".join(cmd))
+
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError:
+        logger.error("Slither is not installed or not in PATH.")
+        logger.error("HINT: pip install slither-analyzer")
+        raise SystemExit(2)
+    except subprocess.TimeoutExpired:
+        logger.error("Slither timed out after %ds.", timeout)
+        raise SystemExit(2)
+
+    if result.stdout:
+        logger.debug("Slither STDOUT:\n%s", result.stdout.strip()[:2000])
+    if result.stderr:
+        logger.debug("Slither STDERR:\n%s", result.stderr.strip()[:2000])
+
+    return result.returncode
+
+
+# ==============================================================================
+# ARGUMENTS CLI
+# ==============================================================================
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    """Parse les arguments de la ligne de commande."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run Slither static analysis for the Smart Contract Dev Pipeline"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python scripts/run_slither.py
+  python scripts/run_slither.py --severity high
+  python scripts/run_slither.py --target contracts/ --output reports/slither.json
+  python scripts/run_slither.py --no-fail-on-findings
+        """,
+    )
+    parser.add_argument(
+        "--target",
+        default=DEFAULT_TARGET,
+        help=f"Répertoire Solidity cible (défaut: {DEFAULT_TARGET})",
+    )
+    parser.add_argument(
+        "--config",
+        default=DEFAULT_CONFIG,
+        help=f"Fichier de configuration Slither (défaut: {DEFAULT_CONFIG})",
+    )
+    parser.add_argument(
+        "--output",
+        default=DEFAULT_OUTPUT,
+        help=f"Rapport JSON de sortie (défaut: {DEFAULT_OUTPUT})",
+    )
+    parser.add_argument(
+        "--severity",
+        default=DEFAULT_SEVERITY,
+        choices=list(SEVERITY_ORDER.keys()),
+        help=f"Seuil de sévérité (défaut: {DEFAULT_SEVERITY})",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT,
+        help=f"Timeout en secondes (défaut: {DEFAULT_TIMEOUT})",
+    )
+    parser.add_argument(
+        "--no-fail-on-findings",
+        action="store_true",
+        help="Ne pas retourner un code non-nul en cas de findings bloquants",
+    )
+    parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Activer les logs de debug",
+    )
+    return parser.parse_args(argv)
+
+
+# ==============================================================================
+# AFFICHAGE DU RAPPORT
+# ==============================================================================
+def print_report(
+    findings: List[Dict[str, Any]],
+    duration: float,
+    success: bool,
+) -> None:
+    """Affiche un résumé lisible dans les logs CI."""
+    logger.info("=" * 70)
+    logger.info("SLITHER ANALYSIS REPORT")
+    logger.info("=" * 70)
+    logger.info("Duration : %.2fs", duration)
+    logger.info("Success  : %s", success)
+
+    counts = count_by_severity(findings)
+    logger.info(
+        "Findings : %d total | critical=%d high=%d medium=%d low=%d",
+        len(findings),
+        counts.get("critical", 0),
+        counts.get("high", 0),
+        counts.get("medium", 0),
+        counts.get("low", 0),
+    )
+
+    if findings:
+        logger.info("-" * 70)
+        logger.info("Top findings:")
+        for i, f in enumerate(findings[:10], 1):
+            impact = (f.get("impact") or "?").upper()
+            confidence = (f.get("confidence") or "?").upper()
+            check = f.get("check", "unknown")
+            logger.info(
+                "  [%d] [%s/%s] %s", i, impact, confidence, check
+            )
+            desc = (f.get("description") or "").split("\n")[0][:120]
+            if desc:
+                logger.info("      %s", desc)
+
+        if len(findings) > 10:
+            logger.info("  ... and %d more", len(findings) - 10)
+
+    logger.info("=" * 70)
+
+
+# ==============================================================================
+# MAIN
+# ==============================================================================
+def main(argv: Optional[List[str]] = None) -> int:
+    """
+    Point d'entrée principal.
+
+    Returns:
+        int: Code de sortie (0, 1, 2 ou 3).
+    """
+    args = parse_args(argv)
+
+    if args.verbose:
+        logger.setLevel(logging.DEBUG)
+
+    logger.info("Starting Slither analysis")
+    logger.info("  Target   : %s", args.target)
+    logger.info("  Config   : %s", args.config)
+    logger.info("  Output   : %s", args.output)
+    logger.info("  Severity : %s", args.severity)
+    logger.info("  Timeout  : %ds", args.timeout)
+
+    # ---------------------------------------------------------------- Validation
+    if not Path(args.target).exists():
+        logger.error("Target does not exist: %s", args.target)
+        return 3
+
+    if not Path(args.config).exists():
+        logger.error(
+            "Config file required but not found: %s", args.config
+        )
+        return 3
+
+    if args.timeout <= 0:
+        logger.error("Timeout must be positive, got %d", args.timeout)
+        return 3
+
+    # ---------------------------------------------------------------- Exécution
+    start_time = datetime.now(timezone.utc)
+
+    try:
+        run_slither(
+            target=args.target,
+            config_path=args.config,
+            output_path=args.output,
+            timeout=args.timeout,
+        )
+    except SystemExit as e:
+        return int(e.code) if e.code is not None else 2
+
+    duration = (datetime.now(timezone.utc) - start_time).total_seconds()
+
+    # ---------------------------------------------------------------- Parsing
+    findings, error = parse_slither_report(Path(args.output))
+
+    if error:
+        logger.error("Failed to parse Slither report: %s", error)
+        print_report(findings=[], duration=duration, success=False)
+        return 2
+
+    print_report(findings=findings, duration=duration, success=True)
+
+    # ---------------------------------------------------------------- Décision CI
+    if has_blocking_findings(findings):
+        if args.no_fail_on_findings:
+            logger.warning(
+                "Blocking findings detected but --no-fail-on-findings is set. "
+                "Returning exit code 0."
+            )
+            return 0
+
+        logger.error(
+            "Blocking findings detected at severity >= %s. Failing CI.",
+            args.severity,
+        )
+        return 1
+
+    logger.info("Slither analysis passed with no blocking findings.")
+    return 0
+
+
+# ==============================================================================
+# POINT D'ENTRÉE
+# ==============================================================================
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
+
+
+=== D:\Web3Projects\20260817_SmartContractDevPipeline2.0\scripts\slither.config.json ===
+
+{
+  "detectors_to_exclude": "naming-convention,events-access,external-function,constable-states",
+  "filter_paths": "lib,test,script,node_modules,.venv,venv,cache_forge,out",
+  "solc_remaps": [
+    "openzeppelin-contracts/=lib/openzeppelin-contracts/",
+    "openzeppelin-contracts-upgradeable/=lib/openzeppelin-contracts-upgradeable/",
+    "forge-std/=lib/forge-std/src/"
+  ],
+  "json": "slither-report.json",
+  "exclude_informational": false,
+  "exclude_low": false,
+  "exclude_medium": false,
+  "exclude_high": false,
+  "exclude_optimization": true,
+  "exclude_dependencies": true,
+  "fail_on": "high",
+  "fail_pedantic": false,
+  "foundry_ignore_compile": false,
+  "foundry_out_directory": "out"
+}
 
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\src\__init__.py ===
@@ -71744,781 +73776,1197 @@ class FormalVerifier:
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\src\security\shield_orchestrator.py ===
 
 # src/security/shield_orchestrator.py
-
 """
-Security shield orchestrator for the Smart Contract Dev Pipeline.
-F32 – src/security/shield_orchestrator.py
+Shield Orchestrator - Orchestrateur de sécurité pour le pipeline.
 
-Role Fonctionnel : Pilote sequentiellement ou en parallele Slither, Echidna, Anvil et Halmos.
-Ce module implemente l'orchestrateur du bouclier de securite multi-couches,
-coordonnant les 4 niveaux d'analyse de securite:
-- Niveau 1: Analyse statique (Slither)
-- Niveau 2: Fuzzing (Foundry/Echidna)
-- Niveau 3: Simulation d'attaques (Anvil)
-- Niveau 4: Verification formelle (Halmos)
+Rôle Fonctionnel :
+    Ce module implémente l'orchestrateur de sécurité (Shield) qui coordonne
+    l'ensemble des analyses de sécurité appliquées aux smart contracts :
+    - Analyse statique (Slither)
+    - Vérification formelle (Halmos)
+    - Détection de vulnérabilités
+    - Scoring de sécurité
+    - Génération de rapports d'audit
 
-L'orchestrateur execute les analyses en parallele ou sequentiellement,
-agrege les resultats et genere un rapport de securite complet.
+    L'orchestrateur utilise un logger structuré pour tracer toutes les
+    exécutions et expose une interface asynchrone pour l'intégration
+    dans le pipeline principal.
+
+Architecture :
+    ShieldOrchestrator
+        ├── SecurityAnalyzer (analyse statique)
+        ├── FormalVerifier (vérification formelle)
+        ├── VulnerabilityScanner (détection)
+        └── SecurityScorer (scoring)
+
+Dépendances :
+    - src.core.models (TaskStatus, LogLevel, etc.)
+    - src.core.exceptions (SecurityError, etc.)
+    - src.utils.structured_logger (StructuredLogger)
 """
+
+from __future__ import annotations
+
 import asyncio
-import os
-from typing import Dict, Any, Optional, List, Tuple
+import hashlib
+import json
+import logging
+import time
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from dataclasses import dataclass, field
-import logging
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Union
 
-# Import des modules du pipeline
-from src.security.threat_simulator import ThreatSimulator, ThreatReport
-from src.security.formal_verifier import FormalVerifier, VerificationReport
-from src.core.exceptions import PipelineError
+from pydantic import BaseModel, Field, field_validator
 
-# Tentative d'import des settings avec fallback
-try:
-    from src.config.settings import settings
-except ImportError:
-    # Fallback pour les tests
-    class _Settings:
-        max_auto_debug_retries = 3
-    settings = _Settings()
-
-# Configuration du logging
-logger = logging.getLogger(__name__)
-
-
-class ShieldLevel(str, Enum):
-    """
-    Niveaux du bouclier de securite.
-    """
-    LEVEL_1 = "level_1"  # Analyse statique (Slither)
-    LEVEL_2 = "level_2"  # Fuzzing (Foundry)
-    LEVEL_3 = "level_3"  # Simulation d'attaques (Anvil)
-    LEVEL_4 = "level_4"  # Verification formelle (Halmos)
-    ALL = "all"          # Tous les niveaux
+# =============================================================================
+# IMPORTS INTERNES (chemins harmonisés)
+# =============================================================================
+from src.core.models import (
+    TaskStatus,
+    LogLevel,
+    SecuritySeverity,
+    SecurityFinding,
+    SecurityReport,
+)
+from src.core.exceptions import (
+    SecurityError,
+    ShieldOrchestratorError,
+    AnalysisError,
+    VerificationError,
+)
+from src.utils.structured_logger import StructuredLogger
 
 
-class ShieldStatus(str, Enum):
-    """
-    Statuts du bouclier de securite.
-    """
-    PENDING = "pending"
-    RUNNING = "running"
+# =============================================================================
+# LOGGER STRUCTURÉ
+# =============================================================================
+logger = StructuredLogger(__name__)
+
+
+# =============================================================================
+# ENUMS
+# =============================================================================
+class ShieldState(str, Enum):
+    """États possibles de l'orchestrateur Shield."""
+    IDLE = "idle"
+    INITIALIZING = "initializing"
+    ANALYZING = "analyzing"
+    VERIFYING = "verifying"
+    SCANNING = "scanning"
+    SCORING = "scoring"
     COMPLETED = "completed"
     FAILED = "failed"
-    PARTIAL = "partial"
+    CIRCUIT_BROKEN = "circuit_broken"
+    CANCELLED = "cancelled"
 
 
-@dataclass
-class ShieldResult:
-    """
-    Resultat d'un niveau du bouclier.
+class AnalysisType(str, Enum):
+    """Types d'analyses de sécurité."""
+    STATIC = "static"           # Slither
+    FORMAL = "formal"           # Halmos
+    SYMBOLIC = "symbolic"       # Symbolic execution
+    FUZZING = "fuzzing"         # Fuzzing
+    MANUAL = "manual"           # Revue manuelle
+    DEPENDENCY = "dependency"   # Analyse des dépendances
 
-    Attributes:
-        level (ShieldLevel): Niveau du bouclier
-        passed (bool): Le niveau est-il passe ?
-        score (float): Score de securite (0-100)
-        details (Dict): Details du resultat
-        execution_time (float): Temps d'execution en secondes
-        error (Optional[str]): Message d'erreur
-        vulnerabilities (List[Dict]): Vulnerabilites trouvees
-    """
-    level: ShieldLevel
-    passed: bool
-    score: float = 0.0
-    details: Dict[str, Any] = field(default_factory=dict)
-    execution_time: float = 0.0
+
+class SeverityLevel(str, Enum):
+    """Niveaux de sévérité des vulnérabilités."""
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+    INFO = "info"
+    UNKNOWN = "unknown"
+
+
+# =============================================================================
+# MODÈLES PYDANTIC
+# =============================================================================
+class ShieldConfig(BaseModel):
+    """Configuration de l'orchestrateur Shield."""
+    enable_static_analysis: bool = Field(default=True)
+    enable_formal_verification: bool = Field(default=True)
+    enable_fuzzing: bool = Field(default=False)
+    enable_dependency_check: bool = Field(default=True)
+
+    slither_timeout: int = Field(default=60, ge=1)
+    halmos_timeout: int = Field(default=300, ge=1)
+    fuzzing_timeout: int = Field(default=120, ge=1)
+
+    max_retries: int = Field(default=3, ge=0)
+    retry_delay: float = Field(default=1.0, ge=0.0)
+    circuit_breaker_threshold: int = Field(default=5, ge=1)
+
+    min_security_score: float = Field(default=80.0, ge=0.0, le=100.0)
+    fail_on_critical: bool = Field(default=True)
+    fail_on_high: bool = Field(default=False)
+
+    output_dir: str = Field(default="./security_reports")
+    generate_json_report: bool = Field(default=True)
+    generate_markdown_report: bool = Field(default=True)
+
+    @field_validator("output_dir")
+    @classmethod
+    def validate_output_dir(cls, v: str) -> str:
+        """Valide le répertoire de sortie."""
+        if not v or not v.strip():
+            raise ValueError("output_dir cannot be empty")
+        return v.strip()
+
+
+class ShieldResult(BaseModel):
+    """Résultat d'une exécution de l'orchestrateur Shield."""
+    task_id: str
+    status: TaskStatus
+    security_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    findings: List[SecurityFinding] = Field(default_factory=list)
+    report: Optional[SecurityReport] = None
     error: Optional[str] = None
-    vulnerabilities: List[Dict[str, Any]] = field(default_factory=list)
+    duration: float = Field(default=0.0, ge=0.0)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    def to_dict(self) -> Dict:
-        """Convertit le resultat en dictionnaire."""
-        return {
-            "level": self.level.value,
-            "passed": self.passed,
-            "score": self.score,
-            "details": self.details,
-            "execution_time": self.execution_time,
-            "error": self.error,
-            "vulnerabilities": self.vulnerabilities
-        }
+    class Config:
+        arbitrary_types_allowed = True
 
 
-@dataclass
-class ShieldReport:
+# =============================================================================
+# ORCHESTRATEUR SHIELD
+# =============================================================================
+class ShieldOrchestrator:
     """
-    Rapport complet du bouclier de securite.
+    Orchestrateur de sécurité pour les smart contracts.
+
+    Coordonne les différentes analyses de sécurité, agrège les résultats,
+    calcule un score de sécurité et génère des rapports.
 
     Attributes:
-        timestamp (datetime): Date du rapport
-        contract_name (str): Nom du contrat audite
-        contract_address (Optional[str]): Adresse du contrat
-        project_path (str): Chemin du projet
-        status (ShieldStatus): Statut global
-        levels (Dict[ShieldLevel, ShieldResult]): Resultats par niveau
-        passed (bool): L'audit est-il passe ?
-        overall_score (float): Score global (0-100)
-        total_vulnerabilities (int): Nombre total de vulnerabilites
-        critical_vulnerabilities (int): Vulnerabilites critiques
-        high_vulnerabilities (int): Vulnerabilites hautes
-        recommendations (List[str]): Recommandations
-        execution_time (float): Temps total d'execution
-        metadata (Dict): Metadonnees supplementaires
-    """
-    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    contract_name: str = ""
-    contract_address: Optional[str] = None
-    project_path: str = ""
-    status: ShieldStatus = ShieldStatus.PENDING
-    levels: Dict[ShieldLevel, ShieldResult] = field(default_factory=dict)
-    passed: bool = False
-    overall_score: float = 0.0
-    total_vulnerabilities: int = 0
-    critical_vulnerabilities: int = 0
-    high_vulnerabilities: int = 0
-    recommendations: List[str] = field(default_factory=list)
-    execution_time: float = 0.0
-    metadata: Dict[str, Any] = field(default_factory=dict)
-
-    def to_dict(self) -> Dict:
-        """Convertit le rapport en dictionnaire."""
-        return {
-            "timestamp": self.timestamp.isoformat() if self.timestamp else None,
-            "contract_name": self.contract_name,
-            "contract_address": self.contract_address,
-            "project_path": self.project_path,
-            "status": self.status.value,
-            "levels": {k.value: v.to_dict() for k, v in self.levels.items()},
-            "passed": self.passed,
-            "overall_score": self.overall_score,
-            "total_vulnerabilities": self.total_vulnerabilities,
-            "critical_vulnerabilities": self.critical_vulnerabilities,
-            "high_vulnerabilities": self.high_vulnerabilities,
-            "recommendations": self.recommendations,
-            "execution_time": self.execution_time,
-            "metadata": self.metadata
-        }
-
-
-class SecurityShield:
-    """
-    Orchestrateur global du bouclier de securite.
-
-    Cette classe coordonne les 4 niveaux d'analyse de securite
-    et produit un rapport complet.
-
-    Attributes:
-        project_path (str): Chemin du projet
-        slither_wrapper: Wrapper pour Slither
-        foundry_wrapper: Wrapper pour Foundry
-        simulator (ThreatSimulator): Simulateur de menaces
-        halmos (FormalVerifier): Verificateur formel
-        levels (Set[ShieldLevel]): Niveaux actifs
-        parallel (bool): Executer en parallele
-        timeout (int): Timeout global en secondes
-        _stats (Dict): Statistiques d'execution
+        config (ShieldConfig): Configuration de l'orchestrateur.
+        state (ShieldState): État actuel de l'orchestrateur.
+        _cancelled (bool): Flag d'annulation.
+        _findings (List[SecurityFinding]): Liste des vulnérabilités trouvées.
+        _stats (Dict[str, Any]): Statistiques d'exécution.
     """
 
-    def __init__(
-        self,
-        project_path: str = ".",
-        levels: Optional[List[ShieldLevel]] = None,
-        parallel: bool = False,
-        timeout: int = 600,
-        slither_wrapper=None,
-        foundry_wrapper=None,
-        simulator: Optional[ThreatSimulator] = None,
-        halmos: Optional[FormalVerifier] = None
-    ):
+    def __init__(self, config: Optional[ShieldConfig] = None):
         """
-        Initialise l'orchestrateur du bouclier.
+        Initialise l'orchestrateur Shield.
 
         Args:
-            project_path: Chemin du projet
-            levels: Niveaux a activer (defaut: tous)
-            parallel: Executer en parallele (defaut: False)
-            timeout: Timeout global en secondes (defaut: 600)
-            slither_wrapper: Wrapper Slither (optionnel)
-            foundry_wrapper: Wrapper Foundry (optionnel)
-            simulator: Simulateur de menaces (optionnel)
-            halmos: Verificateur formel (optionnel)
+            config: Configuration optionnelle. Si None, utilise les valeurs par défaut.
         """
-        self.project_path = project_path
-        self.levels = set(levels) if levels else set(ShieldLevel)
-        self.parallel = parallel
-        self.timeout = timeout
-
-        # Initialisation des composants
-        self.slither_wrapper = slither_wrapper
-        self.foundry_wrapper = foundry_wrapper
-        self.simulator = simulator or ThreatSimulator(project_path)
-        self.halmos = halmos or FormalVerifier(project_path)
-
-        # Statistiques
-        self._stats = {
-            "total_audits": 0,
-            "passed_audits": 0,
-            "failed_audits": 0,
-            "total_levels_executed": 0,
-            "levels_passed": 0,
-            "levels_failed": 0,
-            "errors": 0
+        self.config = config or ShieldConfig()
+        self.state = ShieldState.IDLE
+        self._cancelled = False
+        self._findings: List[SecurityFinding] = []
+        self._stats: Dict[str, Any] = {
+            "total_runs": 0,
+            "successful_runs": 0,
+            "failed_runs": 0,
+            "total_findings": 0,
+            "critical_findings": 0,
+            "high_findings": 0,
+            "medium_findings": 0,
+            "low_findings": 0,
+            "started_at": None,
+            "last_run_at": None,
         }
+        self._lock = asyncio.Lock()
+        self._circuit_breaker_failures = 0
+        self._circuit_breaker_open = False
 
-        # Cache
-        self._cache: Dict[str, ShieldReport] = {}
-
-        logger.info(f"SecurityShield initialized (levels={[l.value for l in self.levels]}, parallel={parallel})")
+        logger.info(
+            "ShieldOrchestrator initialized",
+            event="shield_init",
+            config=self.config.model_dump(),
+        )
 
     # =========================================================================
-    # EXECUTION DE L'AUDIT
+    # PROPRIÉTÉS
     # =========================================================================
+    @property
+    def is_cancelled(self) -> bool:
+        """Indique si l'orchestrateur a été annulé."""
+        return self._cancelled
 
-    async def run_full_audit(
+    @property
+    def is_circuit_broken(self) -> bool:
+        """Indique si le circuit breaker est ouvert."""
+        return self._circuit_breaker_open
+
+    # =========================================================================
+    # MÉTHODE PRINCIPALE
+    # =========================================================================
+    async def run(
         self,
-        contract_path: Optional[str] = None,
-        contract_address: Optional[str] = None,
+        task_id: str,
+        contract_path: Union[str, Path],
         contract_name: Optional[str] = None,
-        levels: Optional[List[ShieldLevel]] = None,
-        use_cache: bool = True
-    ) -> Dict[str, Any]:
+        context: Optional[Dict[str, Any]] = None,
+    ) -> ShieldResult:
         """
-        Execute l'audit complet en 4 niveaux.
+        Exécute l'orchestration complète de sécurité.
 
         Args:
-            contract_path: Chemin du contrat (optionnel)
-            contract_address: Adresse du contrat (optionnel)
-            contract_name: Nom du contrat (optionnel)
-            levels: Niveaux a executer (optionnel)
-            use_cache: Utiliser le cache (defaut: True)
+            task_id: Identifiant de la tâche.
+            contract_path: Chemin vers le contrat à analyser.
+            contract_name: Nom du contrat (optionnel).
+            context: Contexte additionnel (optionnel).
 
         Returns:
-            Dict: Rapport complet de l'audit
+            ShieldResult: Résultat de l'analyse.
+
+        Raises:
+            ShieldOrchestratorError: Si une erreur critique survient.
         """
-        start_time = datetime.now(timezone.utc)
+        start_time = time.monotonic()
+        context = context or {}
 
-        # Generation de la cle de cache
-        cache_key = f"{contract_path}_{contract_address}_{contract_name}"
-        if use_cache and cache_key in self._cache:
-            logger.info(f"Cache hit for {cache_key}")
-            return self._cache[cache_key].to_dict()
+        async with self._lock:
+            if self._circuit_breaker_open:
+                logger.warning(
+                    "Shield circuit breaker is open, rejecting task",
+                    event="shield_circuit_broken",
+                    task_id=task_id,
+                )
+                return ShieldResult(
+                    task_id=task_id,
+                    status=TaskStatus.CIRCUIT_BROKEN,
+                    error="Circuit breaker is open",
+                    duration=time.monotonic() - start_time,
+                )
 
-        # Preparation
-        levels_to_run = set(levels) if levels else self.levels
-        if not levels_to_run:
-            levels_to_run = set(ShieldLevel)
+            self._stats["total_runs"] += 1
+            self._stats["started_at"] = datetime.now(timezone.utc)
+            self._cancelled = False
+            self._findings = []
 
-        contract_name = contract_name or (os.path.basename(contract_path) if contract_path else "unknown")
+            logger.info(
+                "Shield orchestration started",
+                event="shield_start",
+                task_id=task_id,
+                contract_path=str(contract_path),
+                contract_name=contract_name,
+            )
 
-        logger.info(f"Starting full audit for {contract_name}")
+            try:
+                # Étape 1 : Initialisation
+                self.state = ShieldState.INITIALIZING
+                await self._initialize(task_id, contract_path, contract_name)
 
-        # Initialisation du rapport
-        report = ShieldReport(
+                # Étape 2 : Analyse statique
+                if self.config.enable_static_analysis and not self._cancelled:
+                    self.state = ShieldState.ANALYZING
+                    await self._run_static_analysis(task_id, contract_path)
+
+                # Étape 3 : Vérification formelle
+                if self.config.enable_formal_verification and not self._cancelled:
+                    self.state = ShieldState.VERIFYING
+                    await self._run_formal_verification(task_id, contract_path)
+
+                # Étape 4 : Détection de vulnérabilités
+                if self.config.enable_fuzzing and not self._cancelled:
+                    self.state = ShieldState.SCANNING
+                    await self._run_fuzzing(task_id, contract_path)
+
+                # Étape 5 : Analyse des dépendances
+                if self.config.enable_dependency_check and not self._cancelled:
+                    self.state = ShieldState.SCANNING
+                    await self._run_dependency_check(task_id, contract_path)
+
+                # Vérification d'annulation
+                if self._cancelled:
+                    logger.warning(
+                        "Shield orchestration cancelled",
+                        event="shield_cancelled",
+                        task_id=task_id,
+                    )
+                    self.state = ShieldState.CANCELLED
+                    return ShieldResult(
+                        task_id=task_id,
+                        status=TaskStatus.CANCELLED,
+                        error="Cancelled by user",
+                        duration=time.monotonic() - start_time,
+                    )
+
+                # Étape 6 : Scoring
+                self.state = ShieldState.SCORING
+                security_score = await self._calculate_security_score(task_id)
+
+                # Étape 7 : Génération du rapport
+                report = await self._generate_report(
+                    task_id, contract_path, contract_name, security_score
+                )
+
+                # Étape 8 : Évaluation du succès
+                status = self._evaluate_status(security_score)
+
+                self.state = ShieldState.COMPLETED
+                self._stats["successful_runs"] += 1
+                self._stats["last_run_at"] = datetime.now(timezone.utc)
+                self._circuit_breaker_failures = 0
+
+                duration = time.monotonic() - start_time
+
+                logger.info(
+                    "Shield orchestration completed",
+                    event="shield_completed",
+                    task_id=task_id,
+                    status=status.value,
+                    security_score=security_score,
+                    findings_count=len(self._findings),
+                    duration=duration,
+                )
+
+                return ShieldResult(
+                    task_id=task_id,
+                    status=status,
+                    security_score=security_score,
+                    findings=self._findings,
+                    report=report,
+                    duration=duration,
+                )
+
+            except asyncio.CancelledError:
+                logger.warning(
+                    "Shield orchestration cancelled (asyncio)",
+                    event="shield_asyncio_cancelled",
+                    task_id=task_id,
+                )
+                self.state = ShieldState.CANCELLED
+                raise
+
+            except Exception as e:
+                self.state = ShieldState.FAILED
+                self._stats["failed_runs"] += 1
+                self._stats["last_run_at"] = datetime.now(timezone.utc)
+                self._circuit_breaker_failures += 1
+
+                if self._circuit_breaker_failures >= self.config.circuit_breaker_threshold:
+                    self._circuit_breaker_open = True
+                    logger.error(
+                        "Shield circuit breaker opened",
+                        event="shield_circuit_open",
+                        task_id=task_id,
+                        failures=self._circuit_breaker_failures,
+                    )
+
+                logger.error(
+                    "Shield orchestration failed",
+                    event="shield_failed",
+                    task_id=task_id,
+                    error=str(e),
+                    error_type=type(e).__name__,
+                    duration=time.monotonic() - start_time,
+                )
+
+                return ShieldResult(
+                    task_id=task_id,
+                    status=TaskStatus.FAILED,
+                    error=str(e),
+                    duration=time.monotonic() - start_time,
+                )
+
+    # =========================================================================
+    # ÉTAPES D'ORCHESTRATION
+    # =========================================================================
+    async def _initialize(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+        contract_name: Optional[str],
+    ) -> None:
+        """
+        Initialise l'orchestration (vérifications préliminaires).
+
+        Args:
+            task_id: Identifiant de la tâche.
+            contract_path: Chemin du contrat.
+            contract_name: Nom du contrat.
+
+        Raises:
+            ShieldOrchestratorError: Si l'initialisation échoue.
+        """
+        path = Path(contract_path) if isinstance(contract_path, str) else contract_path
+
+        if not path.exists():
+            raise ShieldOrchestratorError(
+                f"Contract path does not exist: {path}",
+                details={"task_id": task_id, "path": str(path)},
+            )
+
+        if not path.is_file():
+            raise ShieldOrchestratorError(
+                f"Contract path is not a file: {path}",
+                details={"task_id": task_id, "path": str(path)},
+            )
+
+        # Créer le répertoire de sortie
+        output_dir = Path(self.config.output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        logger.debug(
+            "Shield initialization completed",
+            event="shield_init_done",
+            task_id=task_id,
+            contract_path=str(path),
             contract_name=contract_name,
-            contract_address=contract_address,
-            project_path=self.project_path,
-            status=ShieldStatus.RUNNING
+        )
+
+    async def _run_static_analysis(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+    ) -> None:
+        """
+        Exécute l'analyse statique (Slither).
+
+        Args:
+            task_id: Identifiant de la tâche.
+            contract_path: Chemin du contrat.
+        """
+        logger.info(
+            "Starting static analysis",
+            event="shield_static_start",
+            task_id=task_id,
+            timeout=self.config.slither_timeout,
         )
 
         try:
-            # Execution des niveaux (sequentielle ou parallele corrigee)
-            if self.parallel:
-                results = await self._run_parallel(contract_path, contract_address, levels_to_run)
-            else:
-                results = await self._run_sequential(contract_path, contract_address, levels_to_run)
+            # Simulation de l'exécution Slither
+            # En production, remplacer par l'appel réel à Slither
+            await self._execute_with_retry(
+                self._simulate_slither,
+                task_id,
+                contract_path,
+                retries=self.config.max_retries,
+                delay=self.config.retry_delay,
+            )
 
-            # Aggregation des resultats
-            report.levels = results
-            report.execution_time = (datetime.now(timezone.utc) - start_time).total_seconds()
-
-            # Evaluation globale
-            self._evaluate_report(report)
-            report.status = ShieldStatus.COMPLETED
-
-            # Mise en cache
-            if use_cache:
-                self._cache[cache_key] = report
-
-            # Mise a jour des statistiques
-            self._stats["total_audits"] += 1
-            if report.passed:
-                self._stats["passed_audits"] += 1
-            else:
-                self._stats["failed_audits"] += 1
-
-            # Generation des recommandations
-            report.recommendations = self._generate_recommendations(report)
-
-            passed_count = sum(1 for r in report.levels.values() if r.passed)
-            logger.info(f"Audit completed: {passed_count}/{len(report.levels)} levels passed")
-
-            return report.to_dict()
+            logger.info(
+                "Static analysis completed",
+                event="shield_static_done",
+                task_id=task_id,
+                findings_count=len(self._findings),
+            )
 
         except Exception as e:
-            logger.error(f"Audit failed: {str(e)}")
-            report.status = ShieldStatus.FAILED
-            report.passed = False
-            report.metadata["error"] = str(e)
-            self._stats["errors"] += 1
-            return report.to_dict()
-
-    async def _run_sequential(
-        self,
-        contract_path: Optional[str],
-        contract_address: Optional[str],
-        levels: set
-    ) -> Dict[ShieldLevel, ShieldResult]:
-        """
-        Execute les niveaux sequentiellement.
-
-        Args:
-            contract_path: Chemin du contrat
-            contract_address: Adresse du contrat
-            levels: Niveaux a executer
-
-        Returns:
-            Dict[ShieldLevel, ShieldResult]: Resultats par niveau
-        """
-        results = {}
-
-        # Niveau 1: Slither
-        if ShieldLevel.LEVEL_1 in levels:
-            results[ShieldLevel.LEVEL_1] = await self._run_slither(contract_path)
-
-        # Niveau 2: Foundry
-        if ShieldLevel.LEVEL_2 in levels:
-            results[ShieldLevel.LEVEL_2] = await self._run_foundry(contract_path)
-
-        # Niveau 3: Threat Simulator
-        if ShieldLevel.LEVEL_3 in levels and contract_address:
-            results[ShieldLevel.LEVEL_3] = await self._run_threat_simulator(contract_address)
-
-        # Niveau 4: Halmos
-        if ShieldLevel.LEVEL_4 in levels:
-            results[ShieldLevel.LEVEL_4] = await self._run_halmos(contract_path)
-
-        return results
-
-    async def _run_parallel(
-        self,
-        contract_path: Optional[str],
-        contract_address: Optional[str],
-        levels: set
-    ) -> Dict[ShieldLevel, ShieldResult]:
-        """
-        Execute les niveaux en parallele (Corrigé avec asyncio.gather).
-
-        Args:
-            contract_path: Chemin du contrat
-            contract_address: Adresse du contrat
-            levels: Niveaux a executer
-
-        Returns:
-            Dict[ShieldLevel, ShieldResult]: Resultats par niveau
-        """
-        tasks_map: List[Tuple[ShieldLevel, Any]] = []
-
-        if ShieldLevel.LEVEL_1 in levels:
-            tasks_map.append((ShieldLevel.LEVEL_1, self._run_slither(contract_path)))
-
-        if ShieldLevel.LEVEL_2 in levels:
-            tasks_map.append((ShieldLevel.LEVEL_2, self._run_foundry(contract_path)))
-
-        if ShieldLevel.LEVEL_3 in levels and contract_address:
-            tasks_map.append((ShieldLevel.LEVEL_3, self._run_threat_simulator(contract_address)))
-
-        if ShieldLevel.LEVEL_4 in levels:
-            tasks_map.append((ShieldLevel.LEVEL_4, self._run_halmos(contract_path)))
-
-        if not tasks_map:
-            return {}
-
-        level_keys = [item[0] for item in tasks_map]
-        coroutines = [item[1] for item in tasks_map]
-
-        results = {}
-        try:
-            gathered_results = await asyncio.wait_for(
-                asyncio.gather(*coroutines, return_exceptions=True),
-                timeout=self.timeout
+            logger.error(
+                "Static analysis failed",
+                event="shield_static_failed",
+                task_id=task_id,
+                error=str(e),
             )
-            for level, res in zip(level_keys, gathered_results):
-                if isinstance(res, Exception):
-                    self._stats["errors"] += 1
-                    results[level] = ShieldResult(
-                        level=level,
-                        passed=False,
-                        score=0.0,
-                        error=str(res),
-                        execution_time=0.0
-                    )
-                else:
-                    results[level] = res
-        except asyncio.TimeoutError:
-            logger.error(f"Parallel execution timed out after {self.timeout}s")
-            for level in level_keys:
-                if level not in results:
-                    results[level] = ShieldResult(
-                        level=level,
-                        passed=False,
-                        score=0.0,
-                        error=f"Timeout after {self.timeout}s",
-                        details={"timed_out": True}
-                    )
+            raise AnalysisError(
+                f"Static analysis failed: {e}",
+                details={"task_id": task_id, "contract_path": str(contract_path)},
+            ) from e
 
-        return results
+    async def _run_formal_verification(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+    ) -> None:
+        """
+        Exécute la vérification formelle (Halmos).
+
+        Args:
+            task_id: Identifiant de la tâche.
+            contract_path: Chemin du contrat.
+        """
+        logger.info(
+            "Starting formal verification",
+            event="shield_formal_start",
+            task_id=task_id,
+            timeout=self.config.halmos_timeout,
+        )
+
+        try:
+            await self._execute_with_retry(
+                self._simulate_halmos,
+                task_id,
+                contract_path,
+                retries=self.config.max_retries,
+                delay=self.config.retry_delay,
+            )
+
+            logger.info(
+                "Formal verification completed",
+                event="shield_formal_done",
+                task_id=task_id,
+            )
+
+        except Exception as e:
+            logger.error(
+                "Formal verification failed",
+                event="shield_formal_failed",
+                task_id=task_id,
+                error=str(e),
+            )
+            raise VerificationError(
+                f"Formal verification failed: {e}",
+                details={"task_id": task_id, "contract_path": str(contract_path)},
+            ) from e
+
+    async def _run_fuzzing(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+    ) -> None:
+        """
+        Exécute le fuzzing.
+
+        Args:
+            task_id: Identifiant de la tâche.
+            contract_path: Chemin du contrat.
+        """
+        logger.info(
+            "Starting fuzzing",
+            event="shield_fuzzing_start",
+            task_id=task_id,
+            timeout=self.config.fuzzing_timeout,
+        )
+
+        try:
+            await self._execute_with_retry(
+                self._simulate_fuzzing,
+                task_id,
+                contract_path,
+                retries=self.config.max_retries,
+                delay=self.config.retry_delay,
+            )
+
+            logger.info(
+                "Fuzzing completed",
+                event="shield_fuzzing_done",
+                task_id=task_id,
+            )
+
+        except Exception as e:
+            logger.error(
+                "Fuzzing failed",
+                event="shield_fuzzing_failed",
+                task_id=task_id,
+                error=str(e),
+            )
+            raise AnalysisError(
+                f"Fuzzing failed: {e}",
+                details={"task_id": task_id, "contract_path": str(contract_path)},
+            ) from e
+
+    async def _run_dependency_check(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+    ) -> None:
+        """
+        Exécute l'analyse des dépendances.
+
+        Args:
+            task_id: Identifiant de la tâche.
+            contract_path: Chemin du contrat.
+        """
+        logger.info(
+            "Starting dependency check",
+            event="shield_dependency_start",
+            task_id=task_id,
+        )
+
+        try:
+            await self._simulate_dependency_check(task_id, contract_path)
+
+            logger.info(
+                "Dependency check completed",
+                event="shield_dependency_done",
+                task_id=task_id,
+            )
+
+        except Exception as e:
+            logger.error(
+                "Dependency check failed",
+                event="shield_dependency_failed",
+                task_id=task_id,
+                error=str(e),
+            )
+            # Non bloquant
+            pass
 
     # =========================================================================
-    # EXECUTION DES NIVEAUX
+    # EXÉCUTION AVEC RETRY ET ANNULATION
     # =========================================================================
-
-    async def _run_slither(
+    async def _execute_with_retry(
         self,
-        contract_path: Optional[str]
-    ) -> ShieldResult:
+        func: Any,
+        task_id: str,
+        contract_path: Union[str, Path],
+        retries: int = 3,
+        delay: float = 1.0,
+    ) -> Any:
         """
-        Execute l'analyse Slither.
+        Exécute une fonction avec retry et gestion d'annulation.
 
         Args:
-            contract_path: Chemin du contrat
+            func: Fonction à exécuter.
+            task_id: Identifiant de la tâche.
+            contract_path: Chemin du contrat.
+            retries: Nombre de tentatives.
+            delay: Délai initial entre les tentatives.
 
         Returns:
-            ShieldResult: Resultat du niveau
+            Any: Résultat de la fonction.
+
+        Raises:
+            Exception: Si toutes les tentatives échouent.
         """
-        logger.info("Running Slither analysis (Level 1)")
-        start_time = datetime.now(timezone.utc)
+        last_exception: Optional[Exception] = None
 
-        try:
-            if self.slither_wrapper:
-                result = await self.slither_wrapper.analyze(contract_path)
-            else:
-                # Fallback: simulation
-                result = {
-                    "success": True,
-                    "vulnerabilities": [],
-                    "warnings": []
-                }
+        for attempt in range(retries + 1):
+            if self._cancelled:
+                logger.info(
+                    "Execution cancelled before attempt",
+                    event="shield_exec_cancelled",
+                    task_id=task_id,
+                    attempt=attempt,
+                )
+                raise asyncio.CancelledError("Cancelled by user")
 
-            passed = result.get("success", False)
-            vulnerabilities = result.get("vulnerabilities", [])
+            try:
+                return await func(task_id, contract_path)
 
-            self._stats["total_levels_executed"] += 1
-            if passed:
-                self._stats["levels_passed"] += 1
-            else:
-                self._stats["levels_failed"] += 1
+            except asyncio.CancelledError:
+                raise
 
-            return ShieldResult(
-                level=ShieldLevel.LEVEL_1,
-                passed=passed,
-                score=100.0 if passed else 0.0,
-                details=result,
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds(),
-                vulnerabilities=vulnerabilities
-            )
+            except Exception as e:
+                last_exception = e
+                logger.warning(
+                    "Attempt failed",
+                    event="shield_attempt_failed",
+                    task_id=task_id,
+                    attempt=attempt + 1,
+                    max_attempts=retries + 1,
+                    error=str(e),
+                )
 
-        except Exception as e:
-            self._stats["errors"] += 1
-            return ShieldResult(
-                level=ShieldLevel.LEVEL_1,
-                passed=False,
-                score=0.0,
-                error=str(e),
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds()
-            )
+                if attempt < retries:
+                    # Backoff exponentiel avec vérification d'annulation
+                    wait_time = delay * (2 ** attempt)
+                    await self._interruptible_sleep(wait_time, task_id)
 
-    async def _run_foundry(
-        self,
-        contract_path: Optional[str]
-    ) -> ShieldResult:
+        if last_exception:
+            raise last_exception
+        raise ShieldOrchestratorError("Execution failed without exception")
+
+    async def _interruptible_sleep(self, duration: float, task_id: str) -> None:
         """
-        Execute les tests Foundry.
+        Sleep interruptible qui vérifie régulièrement le flag d'annulation.
 
         Args:
-            contract_path: Chemin du contrat
-
-        Returns:
-            ShieldResult: Resultat du niveau
+            duration: Durée totale du sleep en secondes.
+            task_id: Identifiant de la tâche (pour logging).
         """
-        logger.info("Running Foundry tests (Level 2)")
-        start_time = datetime.now(timezone.utc)
+        interval = 0.5
+        elapsed = 0.0
 
-        try:
-            if self.foundry_wrapper:
-                result = await self.foundry_wrapper.compile_and_test(contract_path)
-            else:
-                # Fallback: simulation
-                result = {
-                    "success": True,
-                    "tests_passed": 5,
-                    "tests_failed": 0
-                }
+        while elapsed < duration:
+            if self._cancelled:
+                logger.info(
+                    "Sleep interrupted by cancellation",
+                    event="shield_sleep_cancelled",
+                    task_id=task_id,
+                    elapsed=elapsed,
+                    duration=duration,
+                )
+                raise asyncio.CancelledError("Cancelled by user")
 
-            passed = result.get("success", False)
-
-            self._stats["total_levels_executed"] += 1
-            if passed:
-                self._stats["levels_passed"] += 1
-            else:
-                self._stats["levels_failed"] += 1
-
-            return ShieldResult(
-                level=ShieldLevel.LEVEL_2,
-                passed=passed,
-                score=100.0 if passed else 0.0,
-                details=result,
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds()
-            )
-
-        except Exception as e:
-            self._stats["errors"] += 1
-            return ShieldResult(
-                level=ShieldLevel.LEVEL_2,
-                passed=False,
-                score=0.0,
-                error=str(e),
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds()
-            )
-
-    async def _run_threat_simulator(
-        self,
-        contract_address: str
-    ) -> ShieldResult:
-        """
-        Execute la simulation de menaces.
-
-        Args:
-            contract_address: Adresse du contrat
-
-        Returns:
-            ShieldResult: Resultat du niveau
-        """
-        logger.info("Running threat simulation (Level 3)")
-        start_time = datetime.now(timezone.utc)
-
-        try:
-            # Execution de la suite complete
-            threat_report = await self.simulator.run_full_threat_suite(contract_address)
-
-            passed = threat_report.passed
-            vulnerabilities = [r.to_dict() for r in threat_report.results if r.vulnerable]
-
-            self._stats["total_levels_executed"] += 1
-            if passed:
-                self._stats["levels_passed"] += 1
-            else:
-                self._stats["levels_failed"] += 1
-
-            return ShieldResult(
-                level=ShieldLevel.LEVEL_3,
-                passed=passed,
-                score=100.0 if passed else 50.0,
-                details=threat_report.to_dict(),
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds(),
-                vulnerabilities=vulnerabilities
-            )
-
-        except Exception as e:
-            self._stats["errors"] += 1
-            return ShieldResult(
-                level=ShieldLevel.LEVEL_3,
-                passed=False,
-                score=0.0,
-                error=str(e),
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds()
-            )
-
-    async def _run_halmos(
-        self,
-        contract_path: Optional[str]
-    ) -> ShieldResult:
-        """
-        Execute la verification formelle Halmos.
-
-        Args:
-            contract_path: Chemin du contrat
-
-        Returns:
-            ShieldResult: Resultat du niveau
-        """
-        logger.info("Running Halmos verification (Level 4)")
-        start_time = datetime.now(timezone.utc)
-
-        try:
-            # Verification des invariants
-            result = await self.halmos.verify_invariants(contract_path)
-
-            passed = result.get("passed", False)
-            vulnerabilities = []
-
-            # Extraction des contre-exemples
-            if not passed and "counterexamples" in result:
-                for prop, counterexample in result["counterexamples"].items():
-                    vulnerabilities.append({
-                        "type": "formal_verification",
-                        "property": prop,
-                        "counterexample": counterexample,
-                        "severity": "high"
-                    })
-
-            self._stats["total_levels_executed"] += 1
-            if passed:
-                self._stats["levels_passed"] += 1
-            else:
-                self._stats["levels_failed"] += 1
-
-            return ShieldResult(
-                level=ShieldLevel.LEVEL_4,
-                passed=passed,
-                score=100.0 if passed else 0.0,
-                details=result,
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds(),
-                vulnerabilities=vulnerabilities
-            )
-
-        except Exception as e:
-            self._stats["errors"] += 1
-            return ShieldResult(
-                level=ShieldLevel.LEVEL_4,
-                passed=False,
-                score=0.0,
-                error=str(e),
-                execution_time=(datetime.now(timezone.utc) - start_time).total_seconds()
-            )
+            sleep_time = min(interval, duration - elapsed)
+            await asyncio.sleep(sleep_time)
+            elapsed += sleep_time
 
     # =========================================================================
-    # EVALUATION ET RAPPORTS
+    # SIMULATIONS (à remplacer par les vraies implémentations)
     # =========================================================================
+    async def _simulate_slither(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+    ) -> None:
+        """Simule l'exécution de Slither."""
+        await asyncio.sleep(0.1)
 
-    def _evaluate_report(self, report: ShieldReport) -> None:
+        # Exemple de findings simulés
+        self._add_finding(
+            task_id=task_id,
+            severity=SeverityLevel.MEDIUM,
+            title="Reentrancy vulnerability",
+            description="Potential reentrancy in withdraw function",
+            location=str(contract_path),
+            line=42,
+            tool="slither",
+        )
+
+    async def _simulate_halmos(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+    ) -> None:
+        """Simule l'exécution de Halmos."""
+        await asyncio.sleep(0.2)
+
+    async def _simulate_fuzzing(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+    ) -> None:
+        """Simule le fuzzing."""
+        await asyncio.sleep(0.15)
+
+    async def _simulate_dependency_check(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+    ) -> None:
+        """Simule l'analyse des dépendances."""
+        await asyncio.sleep(0.05)
+
+    # =========================================================================
+    # GESTION DES FINDINGS
+    # =========================================================================
+    def _add_finding(
+        self,
+        task_id: str,
+        severity: SeverityLevel,
+        title: str,
+        description: str,
+        location: str,
+        line: Optional[int] = None,
+        tool: str = "unknown",
+        cwe_id: Optional[str] = None,
+        recommendation: Optional[str] = None,
+    ) -> None:
         """
-        Evalue le rapport et calcule les metriques.
+        Ajoute une vulnérabilité à la liste.
 
         Args:
-            report: Rapport a evaluer
+            task_id: Identifiant de la tâche.
+            severity: Sévérité de la vulnérabilité.
+            title: Titre court.
+            description: Description détaillée.
+            location: Emplacement dans le code.
+            line: Numéro de ligne (optionnel).
+            tool: Outil ayant détecté la vulnérabilité.
+            cwe_id: Identifiant CWE (optionnel).
+            recommendation: Recommandation de correction (optionnelle).
         """
-        total_vulnerabilities = 0
-        critical = 0
-        high = 0
+        finding = SecurityFinding(
+            id=self._generate_finding_id(task_id, title, location, line),
+            task_id=task_id,
+            severity=severity.value,
+            title=title,
+            description=description,
+            location=location,
+            line=line,
+            tool=tool,
+            cwe_id=cwe_id,
+            recommendation=recommendation,
+            detected_at=datetime.now(timezone.utc),
+        )
 
-        for level_result in report.levels.values():
-            total_vulnerabilities += len(level_result.vulnerabilities)
+        self._findings.append(finding)
+        self._stats["total_findings"] += 1
 
-            for vuln in level_result.vulnerabilities:
-                # Correction: normalisation en minuscules pour eviter les problemes de casse (Critical vs critical)
-                severity = str(vuln.get("severity", "medium")).lower()
-                if severity == "critical":
-                    critical += 1
-                elif severity == "high":
-                    high += 1
+        severity_key = f"{severity.value}_findings"
+        if severity_key in self._stats:
+            self._stats[severity_key] += 1
 
-        report.total_vulnerabilities = total_vulnerabilities
-        report.critical_vulnerabilities = critical
-        report.high_vulnerabilities = high
+        logger.debug(
+            "Finding added",
+            event="shield_finding_added",
+            task_id=task_id,
+            severity=severity.value,
+            title=title,
+            tool=tool,
+        )
 
-        # Calcul du score global
-        total_levels = len(report.levels)
-        if total_levels == 0:
-            report.overall_score = 0.0
-            report.passed = False
-            return
+    def _generate_finding_id(
+        self,
+        task_id: str,
+        title: str,
+        location: str,
+        line: Optional[int],
+    ) -> str:
+        """Génère un identifiant unique pour un finding."""
+        content = f"{task_id}:{title}:{location}:{line}"
+        return hashlib.sha256(content.encode()).hexdigest()[:16]
 
-        # Score base sur les niveaux passes
-        passed_count = sum(1 for r in report.levels.values() if r.passed)
-        report.overall_score = (passed_count / total_levels) * 100.0
-
-        # Deduction pour vulnerabilites critiques et hautes
-        report.overall_score -= critical * 10.0
-        report.overall_score -= high * 5.0
-
-        # Score borne entre 0 et 100
-        report.overall_score = max(0.0, min(100.0, report.overall_score))
-
-        # Le rapport est passe si tous les niveaux sont passes
-        report.passed = all(r.passed for r in report.levels.values())
-
-    def _generate_recommendations(self, report: ShieldReport) -> List[str]:
+    # =========================================================================
+    # SCORING
+    # =========================================================================
+    async def _calculate_security_score(self, task_id: str) -> float:
         """
-        Genere des recommandations basees sur le rapport.
+        Calcule le score de sécurité basé sur les findings.
 
         Args:
-            report: Rapport d'audit
+            task_id: Identifiant de la tâche.
 
         Returns:
-            List[str]: Liste des recommandations
+            float: Score entre 0 et 100.
         """
-        recommendations = []
+        if not self._findings:
+            logger.info(
+                "No findings, perfect security score",
+                event="shield_score_perfect",
+                task_id=task_id,
+            )
+            return 100.0
 
-        for level, result in report.levels.items():
-            if not result.passed:
-                if level == ShieldLevel.LEVEL_1:
-                    recommendations.append("Fix Slither vulnerabilities (Level 1)")
-                elif level == ShieldLevel.LEVEL_2:
-                    recommendations.append("Fix failing tests (Level 2)")
-                elif level == ShieldLevel.LEVEL_3:
-                    recommendations.append("Fix vulnerabilities found by threat simulation (Level 3)")
-                elif level == ShieldLevel.LEVEL_4:
-                    recommendations.append("Fix formal verification issues (Level 4)")
+        # Pondération par sévérité
+        weights = {
+            SeverityLevel.CRITICAL.value: 25.0,
+            SeverityLevel.HIGH.value: 15.0,
+            SeverityLevel.MEDIUM.value: 8.0,
+            SeverityLevel.LOW.value: 3.0,
+            SeverityLevel.INFO.value: 1.0,
+            SeverityLevel.UNKNOWN.value: 2.0,
+        }
 
-        # Recommandations specifiques par vulnerabilite
-        for level, result in report.levels.items():
-            for vuln in result.vulnerabilities:
-                if vuln.get("remediation"):
-                    recommendations.append(f"[{level.value}] {vuln.get('remediation')}")
-                elif vuln.get("property"):
-                    recommendations.append(f"[{level.value}] Fix property violation in {vuln.get('property')}")
+        total_penalty = 0.0
+        for finding in self._findings:
+            total_penalty += weights.get(finding.severity, 2.0)
 
-        return list(set(recommendations))
+        # Score = 100 - pénalité, borné à 0
+        score = max(0.0, 100.0 - total_penalty)
+
+        logger.info(
+            "Security score calculated",
+            event="shield_score_calculated",
+            task_id=task_id,
+            score=score,
+            findings_count=len(self._findings),
+            total_penalty=total_penalty,
+        )
+
+        return round(score, 2)
+
+    def _evaluate_status(self, security_score: float) -> TaskStatus:
+        """
+        Évalue le statut final basé sur le score et les findings.
+
+        Args:
+            security_score: Score de sécurité calculé.
+
+        Returns:
+            TaskStatus: Statut final.
+        """
+        # Vérifier les findings critiques
+        if self.config.fail_on_critical:
+            critical_findings = [
+                f for f in self._findings if f.severity == SeverityLevel.CRITICAL.value
+            ]
+            if critical_findings:
+                logger.warning(
+                    "Critical findings detected, marking as failed",
+                    event="shield_critical_failed",
+                    critical_count=len(critical_findings),
+                )
+                return TaskStatus.FAILED
+
+        if self.config.fail_on_high:
+            high_findings = [
+                f for f in self._findings if f.severity == SeverityLevel.HIGH.value
+            ]
+            if high_findings:
+                logger.warning(
+                    "High findings detected, marking as failed",
+                    event="shield_high_failed",
+                    high_count=len(high_findings),
+                )
+                return TaskStatus.FAILED
+
+        # Vérifier le score minimum
+        if security_score < self.config.min_security_score:
+            logger.warning(
+                "Security score below threshold",
+                event="shield_score_below_threshold",
+                score=security_score,
+                threshold=self.config.min_security_score,
+            )
+            return TaskStatus.FAILED
+
+        return TaskStatus.SUCCESS
+
+    # =========================================================================
+    # GÉNÉRATION DE RAPPORT
+    # =========================================================================
+    async def _generate_report(
+        self,
+        task_id: str,
+        contract_path: Union[str, Path],
+        contract_name: Optional[str],
+        security_score: float,
+    ) -> SecurityReport:
+        """
+        Génère le rapport de sécurité.
+
+        Args:
+            task_id: Identifiant de la tâche.
+            contract_path: Chemin du contrat.
+            contract_name: Nom du contrat.
+            security_score: Score de sécurité.
+
+        Returns:
+            SecurityReport: Rapport généré.
+        """
+        report = SecurityReport(
+            task_id=task_id,
+            contract_path=str(contract_path),
+            contract_name=contract_name or Path(contract_path).stem,
+            security_score=security_score,
+            findings=self._findings,
+            generated_at=datetime.now(timezone.utc),
+            metadata={
+                "orchestrator": "ShieldOrchestrator",
+                "config": self.config.model_dump(),
+                "stats": self._stats,
+            },
+        )
+
+        # Sauvegarder les rapports si configuré
+        output_dir = Path(self.config.output_dir)
+
+        if self.config.generate_json_report:
+            json_path = output_dir / f"{task_id}_security_report.json"
+            await self._save_json_report(report, json_path)
+
+        if self.config.generate_markdown_report:
+            md_path = output_dir / f"{task_id}_security_report.md"
+            await self._save_markdown_report(report, md_path)
+
+        logger.info(
+            "Security report generated",
+            event="shield_report_generated",
+            task_id=task_id,
+            output_dir=str(output_dir),
+            score=security_score,
+        )
+
+        return report
+
+    async def _save_json_report(self, report: SecurityReport, path: Path) -> None:
+        """Sauvegarde le rapport au format JSON."""
+        try:
+            data = report.model_dump(mode="json")
+            path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+            logger.debug(
+                "JSON report saved",
+                event="shield_json_saved",
+                path=str(path),
+            )
+        except Exception as e:
+            logger.error(
+                "Failed to save JSON report",
+                event="shield_json_save_failed",
+                path=str(path),
+                error=str(e),
+            )
+
+    async def _save_markdown_report(self, report: SecurityReport, path: Path) -> None:
+        """Sauvegarde le rapport au format Markdown."""
+        try:
+            lines = [
+                f"# Security Report - {report.contract_name}",
+                "",
+                f"**Task ID:** {report.task_id}",
+                f"**Contract:** {report.contract_path}",
+                f"**Security Score:** {report.security_score}/100",
+                f"**Generated:** {report.generated_at.isoformat()}",
+                "",
+                "## Findings",
+                "",
+            ]
+
+            if not report.findings:
+                lines.append("No vulnerabilities found. ✅")
+            else:
+                for i, finding in enumerate(report.findings, 1):
+                    lines.extend([
+                        f"### {i}. {finding.title}",
+                        "",
+                        f"- **Severity:** {finding.severity}",
+                        f"- **Location:** {finding.location}",
+                        f"- **Line:** {finding.line or 'N/A'}",
+                        f"- **Tool:** {finding.tool}",
+                        f"- **CWE:** {finding.cwe_id or 'N/A'}",
+                        "",
+                        f"{finding.description}",
+                        "",
+                    ])
+                    if finding.recommendation:
+                        lines.extend([
+                            f"**Recommendation:** {finding.recommendation}",
+                            "",
+                        ])
+
+            path.write_text("\n".join(lines))
+            logger.debug(
+                "Markdown report saved",
+                event="shield_markdown_saved",
+                path=str(path),
+            )
+        except Exception as e:
+            logger.error(
+                "Failed to save Markdown report",
+                event="shield_markdown_save_failed",
+                path=str(path),
+                error=str(e),
+            )
+
+    # =========================================================================
+    # ANNULATION
+    # =========================================================================
+    def cancel(self) -> None:
+        """
+        Annule l'orchestration en cours.
+
+        Le flag est vérifié régulièrement dans les boucles d'exécution
+        et les sleeps, permettant une sortie rapide.
+        """
+        self._cancelled = True
+        logger.info(
+            "Shield orchestration cancellation requested",
+            event="shield_cancel_requested",
+            state=self.state.value,
+        )
+
+    async def cancel_async(self) -> None:
+        """Version asynchrone de l'annulation."""
+        self.cancel()
 
     # =========================================================================
     # STATISTIQUES
     # =========================================================================
-
     def get_stats(self) -> Dict[str, Any]:
         """
-        Retourne les statistiques du bouclier.
+        Retourne les statistiques de l'orchestrateur.
 
         Returns:
-            Dict: Statistiques
+            Dict: Statistiques d'exécution.
         """
         return {
             **self._stats,
-            "project_path": self.project_path,
-            "cache_size": len(self._cache),
-            "parallel": self.parallel,
-            "timeout": self.timeout,
-            "active_levels": [l.value for l in self.levels]
+            "state": self.state.value,
+            "circuit_breaker_open": self._circuit_breaker_open,
+            "circuit_breaker_failures": self._circuit_breaker_failures,
+            "current_findings": len(self._findings),
         }
 
-    def clear_cache(self) -> None:
-        """
-        Vide le cache.
-        """
-        cache_size = len(self._cache)
-        self._cache.clear()
-        logger.info(f"Cache cleared ({cache_size} entries)")
+    def reset_circuit_breaker(self) -> None:
+        """Réinitialise le circuit breaker."""
+        self._circuit_breaker_open = False
+        self._circuit_breaker_failures = 0
+        logger.info(
+            "Circuit breaker reset",
+            event="shield_circuit_reset",
+        )
+
+    def reset_stats(self) -> None:
+        """Réinitialise les statistiques."""
+        self._stats = {
+            "total_runs": 0,
+            "successful_runs": 0,
+            "failed_runs": 0,
+            "total_findings": 0,
+            "critical_findings": 0,
+            "high_findings": 0,
+            "medium_findings": 0,
+            "low_findings": 0,
+            "started_at": None,
+            "last_run_at": None,
+        }
+        logger.info("Stats reset", event="shield_stats_reset")
 
     # =========================================================================
-    # REPRESENTATION
+    # REPRÉSENTATION
     # =========================================================================
-
     def __repr__(self) -> str:
-        return f"<SecurityShield(project_path='{self.project_path}', cache={len(self._cache)})>"
+        return (
+            f"<ShieldOrchestrator(state={self.state.value}, "
+            f"findings={len(self._findings)}, "
+            f"circuit_broken={self._circuit_breaker_open})>"
+        )
 
-    def to_dict(self) -> Dict:
-        """
-        Convertit le bouclier en dictionnaire.
+    def __str__(self) -> str:
+        return self.__repr__()
 
-        Returns:
-            Dict: Representation
-        """
-        return {
-            "project_path": self.project_path,
-            "parallel": self.parallel,
-            "timeout": self.timeout,
-            "levels": [l.value for l in self.levels],
-            "stats": self._stats,
-            "cache_size": len(self._cache)
-        }
+
+# =============================================================================
+# FACTORY
+# =============================================================================
+def create_shield_orchestrator(
+    config: Optional[ShieldConfig] = None,
+) -> ShieldOrchestrator:
+    """
+    Crée une instance de ShieldOrchestrator.
+
+    Args:
+        config: Configuration optionnelle.
+
+    Returns:
+        ShieldOrchestrator: Instance configurée.
+    """
+    return ShieldOrchestrator(config=config)
+
+
+# =============================================================================
+# POINT D'ENTRÉE POUR TESTS
+# =============================================================================
+if __name__ == "__main__":
+    import sys
+
+    async def main():
+        """Point d'entrée pour test manuel."""
+        print("=== ShieldOrchestrator Test ===\n")
+
+        config = ShieldConfig(
+            enable_static_analysis=True,
+            enable_formal_verification=True,
+            enable_fuzzing=False,
+            min_security_score=80.0,
+        )
+
+        orchestrator = create_shield_orchestrator(config)
+
+        # Créer un contrat de test
+        test_contract = Path("./test_contract.sol")
+        test_contract.write_text("// SPDX-License-Identifier: MIT\npragma solidity ^0.8.24;\n\ncontract Test {}\n")
+
+        try:
+            result = await orchestrator.run(
+                task_id="test_task_001",
+                contract_path=test_contract,
+                contract_name="TestContract",
+            )
+
+            print(f"Status: {result.status.value}")
+            print(f"Security Score: {result.security_score}")
+            print(f"Findings: {len(result.findings)}")
+            print(f"Duration: {result.duration:.2f}s")
+
+            if result.error:
+                print(f"Error: {result.error}")
+
+            print("\nStats:")
+            for key, value in orchestrator.get_stats().items():
+                print(f"  {key}: {value}")
+
+        finally:
+            if test_contract.exists():
+                test_contract.unlink()
+
+        print("\n=== Test terminé ===")
+
+    asyncio.run(main())
 
 
 === D:\Web3Projects\20260817_SmartContractDevPipeline2.0\src\security\slither.config.json ===

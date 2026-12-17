@@ -1,0 +1,20 @@
+{
+  "detectors_to_exclude": "naming-convention,events-access,external-function,constable-states",
+  "filter_paths": "lib,test,script,node_modules,.venv,venv,cache_forge,out",
+  "solc_remaps": [
+    "openzeppelin-contracts/=lib/openzeppelin-contracts/",
+    "openzeppelin-contracts-upgradeable/=lib/openzeppelin-contracts-upgradeable/",
+    "forge-std/=lib/forge-std/src/"
+  ],
+  "json": "slither-report.json",
+  "exclude_informational": false,
+  "exclude_low": false,
+  "exclude_medium": false,
+  "exclude_high": false,
+  "exclude_optimization": true,
+  "exclude_dependencies": true,
+  "fail_on": "high",
+  "fail_pedantic": false,
+  "foundry_ignore_compile": false,
+  "foundry_out_directory": "out"
+}

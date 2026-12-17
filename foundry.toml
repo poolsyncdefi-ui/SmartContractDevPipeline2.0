@@ -1,67 +1,122 @@
-# # ==============================================================================
+# ==============================================================================
 # Smart Contract Dev Pipeline 2.0 - Foundry Configuration
 # ==============================================================================
-# Fichier: foundry.toml
-# Description: Configuration du projet Foundry pour Forge et Cast.
+# Fichier   : foundry.toml
+# Description : Configuration Foundry (Forge + Cast) pour le projet.
+# Référence : https://book.getfoundry.sh/reference/config/
 # ==============================================================================
 
 [profile.default]
+# ------------------------------------------------------------------------------
+# Chemins
+# ------------------------------------------------------------------------------
 src = "contracts"
-out = "out"
-libs = ["lib"]
-
-# Compilateur Solidity
-solc = "0.8.24"
-solc-remappings = [
-    "@openzeppelin/=lib/openzeppelin-contracts/"
-]
-
-# Optimisation
-optimizer = true
-optimizer-runs = 200
-
-# Éviter les warnings
-deny-warnings = false
-
-# Fuzzing
-[profile.default.fuzz]
-runs = 10000
-max-test-rejects = 65536
-seed = "0x1234567890"
-
-# Invariants
-[profile.default.invariant]
-runs = 10000
-depth = 1000
-fail-on-revert = true
-
-# Tests
-[profile.default.test]
-verbosity = 2
-ffi = true
-block-timestamp = 0
-block-number = 0
-
-# Gas
-[profile.default.gas]
-enabled = true
-report_contracts = ["src/**/*.sol"]
-
-# Coverage
-[profile.coverage]
-test_patterns = ["test/**/*.sol"]
-verbose = false[profile.default]
-src = "contracts"
-out = "out"
-libs = ["lib"]
 test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
 cache_path = "cache_forge"
-solc_version = "0.8.33"
+
+# ------------------------------------------------------------------------------
+# Compilation
+# ------------------------------------------------------------------------------
+solc = "0.8.24"
 optimizer = true
 optimizer_runs = 200
+via_ir = false
 evm_version = "cancun"
+bytecode_hash = "ipfs"
+cbor_metadata = true
+auto_detect_solc = false
+deny_warnings = false
 
-[invariant]
-runs = 256
-depth = 15
-fail_on_revert = false
+# ------------------------------------------------------------------------------
+# Remappings OpenZeppelin
+# ------------------------------------------------------------------------------
+remappings = [
+    "@openzeppelin/=lib/openzeppelin-contracts/",
+    "openzeppelin-contracts/=lib/openzeppelin-contracts/",
+    "forge-std/=lib/forge-std/src/",
+]
+
+# ------------------------------------------------------------------------------
+# Tests (valeurs par défaut)
+# ------------------------------------------------------------------------------
+verbosity = 2
+ffi = false
+block_timestamp = 0
+block_number = 0
+
+# ------------------------------------------------------------------------------
+# Fuzzing
+# ------------------------------------------------------------------------------
+fuzz = { runs = 256, max_test_rejects = 65536 }
+invariant = { runs = 256, depth = 15, fail_on_revert = true }
+
+# ------------------------------------------------------------------------------
+# Exclusions
+# ------------------------------------------------------------------------------
+skip = ["lib", "node_modules", "cache_forge", "out"]
+
+# ------------------------------------------------------------------------------
+# Formatage (forge fmt)
+# ------------------------------------------------------------------------------
+line_length = 100
+tab_width = 4
+bracket_spacing = false
+int_types = "long"
+quote_style = "double"
+number_underscore = "thousands"
+multiline_func_header = "attributes_first"
+
+# ------------------------------------------------------------------------------
+# RPC endpoints (pour les tests forkés)
+# ------------------------------------------------------------------------------
+[profile.default.rpc_endpoints]
+anvil = "http://localhost:8545"
+ethereum = "${ETH_RPC_URL}"
+
+# ==============================================================================
+# PROFIL CI - Utilisé par GitHub Actions
+# ==============================================================================
+[profile.ci]
+verbosity = 3
+ffi = true
+fuzz = { runs = 1000, max_test_rejects = 65536 }
+invariant = { runs = 1000, depth = 50, fail_on_revert = true }
+optimizer_runs = 1000
+gas_reports = ["*"]
+
+# ==============================================================================
+# PROFIL PRODUCTION
+# ==============================================================================
+[profile.production]
+optimizer = true
+optimizer_runs = 1000000
+via_ir = true
+
+# ==============================================================================
+# PROFIL COVERAGE
+# ==============================================================================
+[profile.coverage]
+test_patterns = ["test/**/*.sol"]
+verbosity = 2
+
+# ==============================================================================
+# GAS REPORTING
+# ==============================================================================
+[profile.default.gas]
+enabled = true
+report_contracts = ["contracts/**/*.sol"]
+
+# ==============================================================================
+# FORMAT (forge fmt)
+# ==============================================================================
+[fmt]
+line_length = 100
+tab_width = 4
+bracket_spacing = false
+int_types = "long"
+quote_style = "double"
+number_underscore = "thousands"
+multiline_func_header = "attributes_first"

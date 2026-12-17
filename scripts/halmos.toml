@@ -1,0 +1,104 @@
+# ==============================================================================
+# Smart Contract Dev Pipeline 2.0 - Halmos Configuration
+# ==============================================================================
+# Fichier   : halmos.toml
+# Description : Configuration de la vérification formelle Halmos.
+#               Utilisé automatiquement par `halmos` depuis la racine du projet.
+#
+# Référence : https://github.com/a16z/halmos/blob/main/docs/getting-started.md
+# ==============================================================================
+
+[global]
+# ------------------------------------------------------------------------------
+# Artefacts Foundry
+# ------------------------------------------------------------------------------
+# Répertoire des artefacts produits par `forge build`
+forge_out = "out"
+# Chemins à ignorer lors de la recherche de contrats de test
+forge_ignore_paths = ["lib", "test/fuzz", "test/invariant", "script"]
+
+# ------------------------------------------------------------------------------
+# Exécution symbolique
+# ------------------------------------------------------------------------------
+# Profondeur maximale de l'arbre d'exécution symbolique
+default_depth = 10
+
+# Nombre d'itérations de boucle déroulées
+default_loop = 2
+
+# Timeout du solveur SMT par assertion (en millisecondes)
+solver_timeout = 30000
+
+# Timeout global par test (en millisecondes)
+test_timeout = 300000
+
+# Solveurs SMT à utiliser (ordre de priorité)
+# 'yices' est plus rapide, 'z3' plus complet
+# Options : yices, z3, cvc5, bitwuzla
+solver = ["yices", "z3"]
+
+# ------------------------------------------------------------------------------
+# Ciblage
+# ------------------------------------------------------------------------------
+# Contrats à vérifier (vide = tous les contrats héritant de Test)
+# include_contracts = ["VaultTest", "VaultInvariantTest"]
+
+# Contrats à exclure
+exclude_contracts = ["CounterTest", "CounterSymTest"]
+
+# Fonctions à vérifier (vide = toutes les fonctions `test*` et `check_*`)
+# include_functions = ["testInvariant", "testAccessControl"]
+
+# Fonctions à exclure
+exclude_functions = ["testFuzz_*"]
+
+# ------------------------------------------------------------------------------
+# Sortie
+# ------------------------------------------------------------------------------
+# Verbosité : 0 = silencieux, 1 = normal, 2 = verbeux, 3 = debug
+verbosity = 1
+
+# Format de sortie : 'text' ou 'json'
+# Note : pour la CI, préférer `--json-output <file>` en ligne de commande
+output_format = "text"
+
+# Afficher les statistiques en fin d'exécution
+statistics = true
+
+# Générer un contre-exemple en cas d'échec
+print_counterexample = true
+
+# Afficher les traces d'exécution symbolique
+print_full_model = false
+
+# ------------------------------------------------------------------------------
+# Comportement
+# ------------------------------------------------------------------------------
+# Ne pas s'arrêter au premier échec (continuer les autres tests)
+early_exit = false
+
+# Échouer si aucun test n'est trouvé
+fail_on_zero_tests = false
+
+# Passer les tests qui n'ont pas pu être vérifiés (timeout, etc.)
+# NE PAS activer en CI — les timeouts doivent faire échouer le pipeline
+# ignore_timeouts = false
+
+# ------------------------------------------------------------------------------
+# Optimisations
+# ------------------------------------------------------------------------------
+# Utiliser le cache des résultats précédents
+cache = true
+
+# Nombre de threads pour le solveur SMT
+# 0 = auto (nombre de cœurs disponibles)
+solver_threads = 0
+
+# ------------------------------------------------------------------------------
+# Logging
+# ------------------------------------------------------------------------------
+# Fichier de log (vide = stderr)
+# log_file = "logs/halmos.log"
+
+# Niveau de log : DEBUG, INFO, WARNING, ERROR
+log_level = "INFO"

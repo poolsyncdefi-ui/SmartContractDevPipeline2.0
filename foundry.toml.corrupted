@@ -1,0 +1,92 @@
+# ==============================================================================
+# Smart Contract Dev Pipeline 2.0 - Foundry Configuration
+# ==============================================================================
+# Fichier   : foundry.toml
+# Description : Configuration de Foundry (Forge) pour le projet.
+# Référence : https://book.getfoundry.sh/reference/config/
+# ==============================================================================
+
+[profile.default]
+# ------------------------------------------------------------------------------
+# Chemins
+# ------------------------------------------------------------------------------
+src = "contracts"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+
+# ------------------------------------------------------------------------------
+# Compilation
+# ------------------------------------------------------------------------------
+solc_version = "0.8.24"
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+evm_version = "cancun"
+
+# Ne compiler que ce qui est nécessaire
+auto_detect_solc = false
+bytecode_hash = "ipfs"
+cbor_metadata = true
+
+# ------------------------------------------------------------------------------
+# Tests
+# ------------------------------------------------------------------------------
+verbosity = 2
+fuzz = { runs = 256 }
+invariant = { runs = 256, depth = 15 }
+
+# ------------------------------------------------------------------------------
+# Fichiers à exclure du build
+# ------------------------------------------------------------------------------
+skip = ["lib", "node_modules", "cache_forge"]
+
+# ------------------------------------------------------------------------------
+# Formatage
+# ------------------------------------------------------------------------------
+line_length = 100
+tab_width = 4
+bracket_spacing = false
+int_types = "long"
+quote_style = "double"
+number_underscore = "thousands"
+multiline_func_header = "attributes_first"
+
+# ------------------------------------------------------------------------------
+# RPC endpoints (pour les tests forkés)
+# ------------------------------------------------------------------------------
+[profile.default.rpc_endpoints]
+anvil = "http://localhost:8545"
+ethereum = "${ETH_RPC_URL}"
+
+# ==============================================================================
+# PROFIL CI
+# ==============================================================================
+[profile.ci]
+verbosity = 3
+fuzz = { runs = 1000 }
+invariant = { runs = 1000, depth = 50 }
+optimizer_runs = 1000
+ffi = true
+
+# ==============================================================================
+# PROFIL PRODUCTION
+# ==============================================================================
+[profile.production]
+optimizer = true
+optimizer_runs = 1000000
+via_ir = true
+solc_version = "0.8.24"
+
+# ==============================================================================
+# FORMATAGE (forge fmt)
+# ==============================================================================
+[fmt]
+line_length = 100
+tab_width = 4
+bracket_spacing = false
+int_types = "long"
+quote_style = "double"
+number_underscore = "thousands"
+multiline_func_header = "attributes_first"
