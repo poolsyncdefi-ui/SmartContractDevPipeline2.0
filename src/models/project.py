@@ -210,33 +210,33 @@ class ProjectModel(Base):
     
     # Dates (UTC time-aware avec lambda pour éviter l'évaluation statique)
     created_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         index=True,
         doc="Date de création"
     )
     
     updated_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         doc="Date de dernière mise à jour"
     )
     
     started_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         nullable=True,
         doc="Date de début du projet"
     )
     
     completed_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         nullable=True,
         doc="Date de fin du projet"
     )
     
     archived_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         nullable=True,
         doc="Date d'archivage"
     )

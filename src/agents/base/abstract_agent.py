@@ -478,10 +478,10 @@ class AbstractAgent(ABC):
         self.skills.append(skill)
         logger.info(f"Skill {skill.skill_id} attached to agent {self.agent_id}")
         
-        asyncio.create_task(self._emit_event(AgentEvent.SKILL_ATTACHED, {
+        self._emit_event_safe(AgentEvent.SKILL_ATTACHED, {
             "skill_id": skill.skill_id,
             "skill_name": skill.name
-        }))
+        })
     
     def remove_skill(self, skill_id: str) -> bool:
         """
@@ -492,10 +492,10 @@ class AbstractAgent(ABC):
                 removed = self.skills.pop(i)
                 logger.info(f"Skill {skill_id} removed from agent {self.agent_id}")
                 
-                asyncio.create_task(self._emit_event(AgentEvent.SKILL_REMOVED, {
+                self._emit_event_safe(AgentEvent.SKILL_REMOVED, {
                     "skill_id": skill_id,
                     "skill_name": removed.name
-                }))
+                })
                 return True
         
         return False
@@ -547,6 +547,29 @@ class AbstractAgent(ABC):
                 await listener(event_type, data)
             except Exception as e:
                 logger.error(f"Event listener error: {str(e)}")
+
+    def _emit_event_safe(self, event_type: AgentEvent, data: Dict) -> None:
+        """
+        Émet un événement sans exiger de boucle d'événements active.
+
+        `asyncio.create_task()` lève `RuntimeError: no running event loop`
+        lorsqu'il est appelé depuis un constructeur synchrone (cas de
+        `__init__` qui attache une compétence par défaut). Cette variante
+        planifie l'émission si une boucle tourne, sinon l'ignore : les
+        événements de cycle de vie ne doivent jamais empêcher la création
+        d'un agent.
+        """
+        if not self._event_listeners:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            logger.debug(
+                "No running event loop, skipping event emission "
+                f"{getattr(event_type, 'value', event_type)}"
+            )
+            return
+        loop.create_task(self._emit_event(event_type, data))
     
     # =========================================================================
     # LOGGING
@@ -644,9 +667,9 @@ class AbstractAgent(ABC):
         self._cancelled = True
         self.retry_handler.cancel()
         self.status = AgentStatus.CANCELLED
-        asyncio.create_task(self._emit_event(AgentEvent.CANCELLED, {
+        self._emit_event_safe(AgentEvent.CANCELLED, {
             "agent_id": self.agent_id
-        }))
+        })
         logger.info(f"Agent {self.agent_id} cancelled")
     
     def pause(self) -> None:
@@ -654,9 +677,9 @@ class AbstractAgent(ABC):
         Met l'agent en pause.
         """
         self.status = AgentStatus.PAUSED
-        asyncio.create_task(self._emit_event(AgentEvent.PAUSED, {
+        self._emit_event_safe(AgentEvent.PAUSED, {
             "agent_id": self.agent_id
-        }))
+        })
         logger.info(f"Agent {self.agent_id} paused")
     
     def resume(self) -> None:
@@ -664,9 +687,9 @@ class AbstractAgent(ABC):
         Reprend l'exécution après une pause.
         """
         self.status = AgentStatus.IDLE
-        asyncio.create_task(self._emit_event(AgentEvent.RESUMED, {
+        self._emit_event_safe(AgentEvent.RESUMED, {
             "agent_id": self.agent_id
-        }))
+        })
         logger.info(f"Agent {self.agent_id} resumed")
     
     # =========================================================================
@@ -716,9 +739,9 @@ class AbstractAgent(ABC):
         await self.circuit_breaker.reset()
         self.status = AgentStatus.IDLE
         
-        asyncio.create_task(self._emit_event(AgentEvent.CIRCUIT_CLOSED, {
+        self._emit_event_safe(AgentEvent.CIRCUIT_CLOSED, {
             "agent_id": self.agent_id
-        }))
+        })
         
         logger.info(f"Circuit breaker reset for agent {self.agent_id}")
     

@@ -198,12 +198,11 @@ class AgentFactory:
             for skill_id in default_skills:
                 if skill_id not in self._skill_configs:
                     # Creer une configuration par defaut si elle n'existe pas
-                    from src.core.models import SkillConfig as SkillConfigModel
+                    from src.core.models import Skill as SkillConfigModel
                     self._skill_configs[skill_id] = SkillConfigModel(
                         skill_id=skill_id,
                         name=skill_id,
-                        description=f"Default skill for {role_name}",
-                        prompt_rules=f"Default prompt rules for {skill_id}"
+                        description=f"Default skill for {role_name}"
                     )
         
         # Ajout des pratiques par defaut
@@ -215,12 +214,35 @@ class AgentFactory:
     def _register_default_templates(self) -> None:
         """
         Enregistre les templates d'agents par defaut.
-        
-        Cette methode est appelee automatiquement a l'initialisation.
+
+        Appelee automatiquement a l'initialisation. Les imports sont locaux
+        pour eviter un cycle d'import au chargement du module (les templates
+        importent eux-memes AbstractAgent depuis le package base).
         """
-        # Les templates seront importes depuis les modules d'agents
-        # Cette methode est un placeholder pour les imports futurs
-        pass
+        from src.agents.templates.architect_agent import ArchitectAgent
+        from src.agents.templates.deployer_agent import DeployerAgent
+        from src.agents.templates.developer_agent import DeveloperAgent
+        from src.agents.templates.feedback_agent import FeedbackAgent
+        from src.agents.templates.reviewer_agent import ReviewerAgent
+        from src.agents.templates.security_agent import SecurityAgent
+        from src.agents.templates.tester_agent import TesterAgent
+
+        defaults = {
+            "architect": ArchitectAgent,
+            "developer": DeveloperAgent,
+            "security": SecurityAgent,
+            "feedback": FeedbackAgent,
+            "tester": TesterAgent,
+            "reviewer": ReviewerAgent,
+            "deployer": DeployerAgent,
+        }
+
+        for role_name, agent_cls in defaults.items():
+            self._templates[role_name] = agent_cls
+
+        logger.info(
+            f"Default agent templates registered: {sorted(defaults)}"
+        )
     
     # =========================================================================
     # CHARGEMENT DES CONFIGURATIONS
@@ -589,12 +611,11 @@ class AgentFactory:
                 
                 if not skill_config:
                     # Creer une configuration par defaut
-                    from src.core.models import SkillConfig as SkillConfigModel
+                    from src.core.models import Skill as SkillConfigModel
                     skill_config = SkillConfigModel(
                         skill_id=skill_id,
                         name=skill_id,
-                        description=f"Skill: {skill_id}",
-                        prompt_rules=f"Default prompt rules for {skill_id}"
+                        description=f"Skill: {skill_id}"
                     )
                     logger.warning(f"Using default config for skill {skill_id}")
                 

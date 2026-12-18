@@ -1400,9 +1400,9 @@ def audit(contract_path: str, level: str, output: Optional[str], json_output: bo
         if output:
             output_path = Path(output)
             if output_path.suffix == '.json':
-                output_path.write_text(json.dumps(result, indent=2))
+                output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
             else:
-                output_path.write_text(result.get("report", {}).get("summary", "Audit completed"))
+                output_path.write_text(result.get("report", {}).get("summary", "Audit completed"), encoding="utf-8")
             click.echo(f"✅ Audit report saved to: {output}")
         
         _cli_logger.log_info(

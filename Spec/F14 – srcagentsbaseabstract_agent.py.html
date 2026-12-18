@@ -50,7 +50,7 @@
     <h5>Validation, Logging &amp; Diagnostics</h5>
     <ul>
       <li><code>_validate_task_data(task_data)</code> &amp; <code>_validate_result(result)</code> : Contrôles de structure stricts sur les dictionnaires d'entrée et de sortie[cite: 13].</li>
-      <li><code>_log_execution(...)</code> &amp; <code>_log_error(...)</code> : Persistance des traces via <code>ExecutionLogModel</code> et intégration avec le mixin <code>LoggableMixin</code>[cite: 13].</li>
+      <li><code>_log_execution(...)</code> &amp; <code>_log_error(...)</code> : Persistance des traces via <code>ExecutionLogModel</code> et intégration avec le mixin <code>LoggableMixin</code> (defini dans <code>src/models/execution_log.py</code>)[cite: 13].</li>
       <li><code>health_check()</code>, <code>get_capabilities()</code>, <code>get_history(limit)</code>, <code>get_performance_stats()</code>, <code>to_dict()</code>, <code>__repr__()</code> : Interfaces complètes de diagnostic, de télémétrie et de sérialisation[cite: 13].</li>
     </ul>
   </div>
@@ -73,7 +73,7 @@
   <h4>Vérification Finale</h4>
   <p>Le fichier <code>src/agents/base/abstract_agent.py</code> est <strong>TOTALEMENT IMPLÉMENTÉ</strong> avec :</p>
   <ul>
-    <li>1 classe abstraite de base complète (<code>AbstractAgent</code>) héritant de <code>ABC</code> et <code>LoggableMixin</code>[cite: 13]</li>
+    <li>1 classe abstraite de base complète (<code>AbstractAgent</code>) héritant de <code>ABC</code> et <code>LoggableMixin</code> (defini dans <code>src/models/execution_log.py</code>)[cite: 13]</li>
     <li>2 énumérations formelles (<code>AgentStatus</code>, <code>AgentEvent</code>) et 1 dataclass de métriques complète (<code>AgentMetrics</code>)[cite: 13]</li>
     <li>Mécanisme d'exécution résilient complet (<code>execute_with_circuit_breaker</code>) avec timeout et retry backoff[cite: 13]</li>
     <li>Gestionnaire de compétences dynamique (<code>attach_skill</code>, <code>remove_skill</code>, <code>get_skill</code>, <code>has_skill</code>)[cite: 13]</li>

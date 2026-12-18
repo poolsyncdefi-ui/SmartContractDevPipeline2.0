@@ -7,15 +7,15 @@
   <div class="model-group">
     <h5>Structures de Données &amp; Modèles</h5>
     <ul>
-      <li><code>ShieldLevel(str, Enum)</code> : Identifiants des 4 niveaux de sécurité (<code>LEVEL_1</code>, <code>LEVEL_2</code>, <code>LEVEL_3</code>, <code>LEVEL_4</code>, <code>ALL</code>)[cite: 16].</li>
-      <li><code>ShieldStatus(str, Enum)</code> : Statuts du cycle de vie d'un audit (<code>PENDING</code>, <code>RUNNING</code>, <code>COMPLETED</code>, <code>FAILED</code>, <code>PARTIAL</code>)[cite: 16].</li>
+      <li><code>AnalysisType(str, Enum)</code> : Identifiants des 4 niveaux de sécurité (<code>LEVEL_1</code>, <code>LEVEL_2</code>, <code>LEVEL_3</code>, <code>LEVEL_4</code>, <code>ALL</code>)[cite: 16].</li>
+      <li><code>ShieldState(str, Enum)</code> : Statuts du cycle de vie d'un audit (<code>PENDING</code>, <code>RUNNING</code>, <code>COMPLETED</code>, <code>FAILED</code>, <code>PARTIAL</code>)[cite: 16].</li>
       <li><code>ShieldResult(dataclass)</code> : Résultat individuel d'un niveau (statut, score 0-100, temps, erreurs, vulnérabilités) avec conversion <code>to_dict()</code>[cite: 16].</li>
-      <li><code>ShieldReport(dataclass)</code> : Rapport consolidé d'audit incluant le score global, la décomposition des vulnérabilités (critiques, hautes, totales), les recommandations et les métadonnées (avec méthode <code>to_dict()</code>)[cite: 16].</li>
+      <li><code>ShieldResult(dataclass)</code> : Rapport consolidé d'audit incluant le score global, la décomposition des vulnérabilités (critiques, hautes, totales), les recommandations et les métadonnées (avec méthode <code>to_dict()</code>)[cite: 16].</li>
     </ul>
   </div>
 
   <div class="model-group">
-    <h5>Classe Principale : <code>SecurityShield</code></h5>
+    <h5>Classe Principale : <code>ShieldOrchestrator</code></h5>
     <ul>
       <li><strong>Initialisation &amp; Configuration :</strong>
         <ul>
@@ -24,7 +24,7 @@
       </li>
       <li><strong>Orchestration &amp; Exécution d'Audit :</strong>
         <ul>
-          <li><code>run_full_audit()</code> : Point d'entrée principal orchestrant les 4 niveaux, gérant la mise en cache, l'évaluation synoptique du rapport et le bilan statistique[cite: 16].</li>
+          <li><code>run()</code> : Point d'entrée principal orchestrant les 4 niveaux, gérant la mise en cache, l'évaluation synoptique du rapport et le bilan statistique[cite: 16].</li>
           <li><code>_run_sequential()</code> : Exécution séquentielle ordonnée des 4 niveaux d'analyse actifs[cite: 16].</li>
           <li><code>_run_parallel()</code> : Exécution simultanée asynchrone des analyses via <code>asyncio.wait_for</code> sous contrôle du timeout global[cite: 16].</li>
         </ul>
@@ -66,8 +66,16 @@
   <h4>Vérification Finale</h4>
   <p>Le fichier <code>src/security/shield_orchestrator.py</code> est <strong>TOTALEMENT IMPLÉMENTÉ</strong> avec :</p>
   <ul>
-    <li>2 énumérations (<code>ShieldLevel</code>, <code>ShieldStatus</code>) et 2 dataclasses (<code>ShieldResult</code>, <code>ShieldReport</code>)[cite: 16]</li>
-    <li>1 classe <code>SecurityShield</code> regroupant 14 méthodes couvrant l'orchestration parallèle/séquentielle des 4 niveaux, la notation de sécurité et le reporting consolidé[cite: 16]</li>
+    <li>2 énumérations (<code>AnalysisType</code>, <code>ShieldState</code>) et 2 dataclasses (<code>ShieldResult</code>, <code>ShieldResult</code>)[cite: 16]</li>
+    <li>1 classe <code>ShieldOrchestrator</code> regroupant 14 méthodes couvrant l'orchestration parallèle/séquentielle des 4 niveaux, la notation de sécurité et le reporting consolidé[cite: 16]</li>
     <li>Prise en charge intégrée des replis (fallbacks), du cache, des métriques et des pénalités par niveau de sévérité[cite: 16]</li>
+  </ul>
+
+  <h4>Execution Reelle des Outils (SecurityToolRunner)</h4>
+  <ul>
+    <li><strong>Plus de simulation :</strong> les methodes <code>_simulate_*</code> ont ete remplacees par <code>_run_slither</code>, <code>_run_halmos</code>, <code>_run_fuzzing</code> et <code>_run_dependency_check</code>, qui executent reellement les binaires via <code>src/security/tool_runner.py</code>.</li>
+    <li><strong>SecurityToolRunner :</strong> lance Slither, Halmos et <code>forge test</code> en sous-processus (via <code>asyncio.to_thread</code>, non bloquant) et normalise leurs rapports JSON en findings <code>{title, description, severity, location, line, tool}</code>.</li>
+    <li><strong>Degradation propre :</strong> un outil absent ou en erreur d'environnement n'invente aucun finding ; l'audit poursuit avec les autres couches et le resultat brut reste accessible via <code>ShieldOrchestrator.tool_results</code>.</li>
+    <li><strong>Detection des binaires :</strong> PATH systeme, puis dossier <code>Scripts/</code> (ou <code>bin/</code>) de l'interpreteur courant, puis repli sur <code>python -m &lt;outil&gt;</code>.</li>
   </ul>
 </div>

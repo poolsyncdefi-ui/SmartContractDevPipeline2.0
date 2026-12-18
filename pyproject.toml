@@ -100,9 +100,15 @@ strict_equality = true
 
 [tool.pytest.ini_options]
 minversion = "7.0"
-addopts = "-ra -q --cov=src --cov-report=term-missing"
+# -p no:pytest_ethereum : desactive le plugin pytest auto-enregistre par web3.
+# Ce plugin importe `ContractName` depuis eth_typing, retire dans eth-typing 6
+# (tire par eth-utils 6). Il n'est pas utilise par ce projet et empechait
+# pytest de demarrer. web3 reste pleinement fonctionnel sans ce plugin.
+addopts = "-ra -q -p no:pytest_ethereum --cov=src --cov-report=term-missing"
+# Dossier de tests unique du projet : test/ (singulier).
+# Il heberge les tests Solidity (Foundry) ET les tests Python (pytest).
 testpaths = [
-    "tests",
+    "test",
 ]
 python_files = "test_*.py"
 python_classes = "Test*"
@@ -110,7 +116,7 @@ python_functions = "test_*"
 
 [tool.coverage.run]
 source = ["src"]
-omit = ["src/db/migrations/*", "tests/*"]
+omit = ["src/db/alembic/*", "test/*"]
 
 [tool.coverage.report]
 exclude_lines = [

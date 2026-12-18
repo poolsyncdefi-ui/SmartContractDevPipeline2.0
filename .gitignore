@@ -287,4 +287,3 @@ docker_data/
 
 # Tests
 !test/
-!tests/

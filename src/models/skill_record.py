@@ -79,17 +79,17 @@ class SkillRecordModel(Base):
     
     # Statistiques d'utilisation
     usage_count = Column(Integer, nullable=False, default=0)
-    last_used_at = Column(DateTime, nullable=True)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
     
     # Horodatage (UTC time-aware avec lambda)
     created_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
         doc="Date de création (UTC)"
     )
     updated_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,

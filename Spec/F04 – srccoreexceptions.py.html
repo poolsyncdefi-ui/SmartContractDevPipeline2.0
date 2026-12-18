@@ -6,11 +6,11 @@
     <li>
       <strong>Classes d'Exceptions Personnalisées (Hiérarchie) :</strong>
       <ul>
-        <li><code>PipelineBaseException</code> : Exception racine de l'ensemble du pipeline. Définit le contrat commun (<code>error_code</code>, <code>message</code>, <code>details</code>, <code>timestamp</code>).</li>
+        <li><code>PipelineError</code> : Exception racine de l'ensemble du pipeline. Définit le contrat commun (<code>code</code>, <code>message</code>, <code>details</code>, <code>timestamp</code>).</li>
         <li><code>ModelValidationError</code> / <code>SchemaValidationError</code> : Échecs lors de la validation des schémas Pydantic ou du type des paramètres.</li>
         <li><code>AgentExecutionError</code> &amp; <code>SkillExecutionError</code> : Erreurs survenant lors de l'exécution d'un agent ou d'une compétence particulière.</li>
         <li><code>TaskExecutionError</code> &amp; <code>TaskTimeoutError</code> : Levées en cas d'échec d'une tâche dans le DAG ou de dépassement du temps limite d'exécution.</li>
-        <li><code>CircuitBreakerError</code> / <code>CircuitOpenError</code> : Déclenchées lorsque le coupe-circuit s'ouvre pour protéger le système contre les cascades de pannes.</li>
+        <li><code>CircuitBreakerError</code> (et <code>CircuitOpenError</code>, defini dans <code>src/core/intelligent_circuit_breaker.py</code>) : Déclenchées lorsque le coupe-circuit s'ouvre pour protéger le système contre les cascades de pannes.</li>
         <li><code>DeploymentError</code>, <code>ContractCompilationError</code> &amp; <code>VerificationError</code> : Erreurs spécifiques au cycle de vie Web3 (compilation Solidity, déploiement RPC, vérification Etherscan/Blockscout).</li>
         <li><code>QualityGateError</code> &amp; <code>SecurityValidationError</code> : Non-respect des seuils de qualité (couverture, complexité) ou détection de vulnérabilités critiques (Slither/Mythril).</li>
         <li><code>HumanValidationRequired</code> &amp; <code>ApprovalRejectedError</code> : Mises en pause du pipeline ou rejets dans le cadre des flux RLHF (Human-in-the-loop).</li>
@@ -21,17 +21,17 @@
       <strong>Fonctions Utilitaires &amp; Handlers :</strong>
       <ul>
         <li><code>format_exception_to_dict(exc: Exception) -&gt; dict</code> : Formate n'importe quelle exception sous forme de dictionnaire JSON-friendly.</li>
-        <li><code>to_error_response(exc: PipelineBaseException, request_id: str = None) -&gt; ErrorResponse</code> : Convertit une exception en instance du modèle Pydantic <code>ErrorResponse</code>.</li>
+        <li><code>to_error_response(exc: PipelineError, request_id: str = None) -&gt; ErrorResponse</code> : Convertit une exception en instance du modèle Pydantic <code>ErrorResponse</code>.</li>
         <li><code>handle_pipeline_exception(func)</code> : Décorateur centralisé pour intercepter, journaliser (logging) et ré-émettre proprement les exceptions non gérées.</li>
-        <li><code>validate_or_raise(condition: bool, exception_cls: Type[PipelineBaseException], message: str, **kwargs)</code> : Helper pour valider des assertions applicatives et lever l'exception typée correspondante.</li>
+        <li><code>validate_or_raise(condition: bool, exception_cls: Type[PipelineError], message: str, **kwargs)</code> : Helper pour valider des assertions applicatives et lever l'exception typée correspondante.</li>
       </ul>
     </li>
   </ul>
 
   <h4>2. Bonnes Pratiques Appliquées</h4>
   <ul>
-    <li><strong>Hiérarchie d'Exceptions Stricte :</strong> Toutes les exceptions dérivent de <code>PipelineBaseException</code>, permettant un filtrage et une capture ciblée dans tout le pipeline.</li>
-    <li><strong>Sérialisabilité &amp; Standardisation API :</strong> Alignement direct avec le modèle Pydantic <code>ErrorResponse</code> pour garantissant des réponses d'erreur unifiées sur les endpoints API / Webhooks.</li>
+    <li><strong>Hiérarchie d'Exceptions Stricte :</strong> Toutes les exceptions dérivent de <code>PipelineError</code>, permettant un filtrage et une capture ciblée dans tout le pipeline.</li>
+    <li><strong>Sérialisabilité &amp; Standardisation API :</strong> Alignement direct avec le modèle Pydantic <code>ErrorResponse</code> (défini dans <code>src/core/models.py</code>) pour garantissant des réponses d'erreur unifiées sur les endpoints API / Webhooks.</li>
     <li><strong>Masquage des Données Sensibles (Sanitization) :</strong> Purge automatique des clés privées, jetons d'accès et variables d'environnement dans les messages d'erreur et stack traces.</li>
     <li><strong>Traçabilité &amp; Chaînage de Contextes :</strong> Utilisation systématique du chaînage d'exceptions (<code>raise ... from err</code>) pour conserver la cause racine sans perdre le contexte d'exécution.</li>
     <li><strong>Typage Statique Complet :</strong> Annotations de types complètes (Python 3.10+) pour une validation rigoureuse via MyPy / Pyright.</li>

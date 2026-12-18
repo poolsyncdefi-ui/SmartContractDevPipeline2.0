@@ -386,8 +386,8 @@ curl http://localhost:8000/api/security/report/test_task_001 | jq
 
 ```bash
 # Python
-black src/ tests/ scripts/
-ruff check src/ tests/ scripts/
+black src/ test/ scripts/
+ruff check src/ test/ scripts/
 
 # Solidity
 forge fmt
@@ -426,14 +426,14 @@ forge test --fuzz-runs 10000
 ### Tests Python
 
 ```bash
-# Tous les tests
+# Tous les tests (pytest ne collecte que les fichiers test_*.py de test/)
 pytest
 
 # Avec couverture
 pytest --cov=src --cov-report=html
 
 # Tests spécifiques
-pytest tests/test_shield_orchestrator.py -v
+pytest test/test_shield_orchestrator.py -v
 ```
 
 ### Test d'intégration des imports

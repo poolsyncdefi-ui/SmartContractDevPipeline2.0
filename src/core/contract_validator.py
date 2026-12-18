@@ -273,18 +273,23 @@ if __name__ == "__main__":
     
     invalid_instance = InvalidClass()
     
-    try:
-        # Ceci devrait fonctionner
-        result = await valid_instance.run()
-        print(f"  ✅ ValidClass.run() = {result}")
-    except AttributeError as e:
-        print(f"  ❌ ValidClass.run() a échoué: {e}")
-    
-    try:
-        # Ceci devrait échouer
-        result = await invalid_instance.run()
-        print(f"  ✅ InvalidClass.run() = {result}")
-    except AttributeError as e:
-        print(f"  ❌ InvalidClass.run() a échoué: {e}")
+    import asyncio
+
+    async def _run_tests():
+        try:
+            # Ceci devrait fonctionner
+            result = await valid_instance.run()
+            print(f"  ✅ ValidClass.run() = {result}")
+        except AttributeError as e:
+            print(f"  ❌ ValidClass.run() a échoué: {e}")
+
+        try:
+            # Ceci devrait échouer
+            result = await invalid_instance.run()
+            print(f"  ✅ InvalidClass.run() = {result}")
+        except AttributeError as e:
+            print(f"  ❌ InvalidClass.run() a échoué: {e}")
+
+    asyncio.run(_run_tests())
     
     print("\n✅ Tests terminés.")

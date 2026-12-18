@@ -11,7 +11,7 @@ import asyncio
 import random
 import logging
 import math
-from typing import Callable, Any, Optional, List, Dict, Union, TypeVar, Tuple
+from typing import Callable, Any, Optional, List, Dict, Union, TypeVar, Tuple, Awaitable
 from datetime import datetime, timezone
 from enum import Enum
 from dataclasses import dataclass, field

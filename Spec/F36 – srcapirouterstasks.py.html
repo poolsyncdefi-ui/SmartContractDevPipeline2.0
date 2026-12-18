@@ -20,7 +20,7 @@
     <h5>Endpoints de Gouvernance, Réessai &amp; Contrôle d'Exécution</h5>
     <ul>
       <li><code>human_validate_task(...)</code> : Route <code>POST /{task_id}/human-validate</code> pour soumettre la décision d'approbation ou de rejet d'un opérateur humain (HITL)[cite: 13].</li>
-      <li><code>approve_task(...)</code> : Route <code>POST /{task_id}/approve</code> gérant l'approbation de la tâche et déclenchant la synchronisation versionnée sur Git via <code>GitSyncManager</code>.</li>
+    <li><code>approve_task(...)</code> : Route <code>POST /{task_id}/approve</code> gérant l'approbation de la tâche, puis la synchronisation des artefacts sur Git via <code>PipelineService.sync_task_artifacts()</code> (<code>_sync_task_artifacts_in_background</code>). La synchronisation n'a lieu que si la tâche est approuvée ; un échec Git est journalisé sans invalider la validation humaine.</li>
       <li><code>retry_task(...)</code> : Route <code>POST /{task_id}/retry</code> pour relancer une tâche échouée avec option d'outrepasser les limites maximales de tentatives (<code>force=True</code>)[cite: 13].</li>
       <li><code>cancel_task(...)</code> : Route <code>POST /{task_id}/cancel</code> permettant d'interrompre proprement une tâche qui n'a pas encore atteint un état terminal[cite: 13].</li>
     </ul>

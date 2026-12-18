@@ -1,19 +1,21 @@
 # ==============================================================================
 # Smart Contract Dev Pipeline 2.0 - Python Dependencies
 # ==============================================================================
+# Versions alignees sur celles deja installees dans venv/ (python 3.11.9).
+# Un seul jeu de versions par paquet : pas de doublon contradictoire.
 
 # Framework Web
-fastapi==0.104.1
-uvicorn[standard]==0.24.0
+fastapi==0.110.0
+uvicorn[standard]==0.28.0
 python-multipart==0.0.6
 
-# Base de données
+# Base de donnees
 sqlalchemy==2.0.23
 asyncpg==0.29.0
 alembic==1.12.1
 
 # Validation et Configuration
-pydantic==2.5.2
+pydantic==2.6.3
 pydantic-settings==2.1.0
 python-dotenv==1.0.1
 
@@ -22,15 +24,17 @@ redis==5.0.1
 
 # HTTP Client
 httpx==0.25.2
+requests==2.31.0
 
 # Vector Database
+# chromadb 0.4.18 utilise np.float_ / np.int_ (retires de NumPy 2.0) :
+# numpy DOIT rester en 1.x, sinon chromadb plante a l'import.
 chromadb==0.4.18
+numpy==1.26.4
 
-# Analyse Statique
-slither-analyzer==0.11.6
-
-# Vérification Formelle
-halmos==0.3.3
+# Analyse Statique / Verification Formelle
+slither-analyzer==0.10.0
+halmos==0.2.3
 
 # YAML/JSON
 pyyaml==6.0.1
@@ -42,10 +46,11 @@ gitpython==3.1.40
 click==8.1.7
 
 # Utilitaires
-typing-extensions==4.8.0
+# >=4.15 requis par typing-inspection (sinon pip check signale un conflit)
+typing-extensions>=4.15.0
 python-dateutil==2.8.2
 
-# Logging coloré (optionnel)
+# Logging colore (optionnel)
 colorlog==6.7.0
 
 # Monitoring
@@ -56,13 +61,6 @@ pytest==7.4.0
 pytest-asyncio==0.21.0
 pytest-cov==4.1.0
 
-# Sécurité
-cryptography==41.0.7# Pipeline 2.0 - Python Dependencies
-slither-analyzer==0.10.0
-halmos==0.2.3
-fastapi==0.110.0
-uvicorn==0.28.0
+# Securite / Web3
+cryptography==41.0.7
 web3==6.15.1
-pydantic==2.6.3
-python-dotenv==1.0.1
-requests==2.31.0

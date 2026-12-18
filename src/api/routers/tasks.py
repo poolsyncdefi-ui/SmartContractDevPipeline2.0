@@ -68,6 +68,81 @@ _db_retry = AdaptiveRetry(
 # UTILITAIRES
 # ==============================================================================
 
+async def _sync_task_artifacts_in_background(task_id: str, project_id: str) -> None:
+    """
+    Versionne sur Git les artefacts d'une tâche approuvée.
+
+    Déclenchée en `BackgroundTasks` après une validation humaine positive.
+    Elle ouvre sa propre session SQLAlchemy pour relire la tâche et son
+    projet, puis délègue au `PipelineService` l'écriture des artefacts et
+    le commit.
+
+    Un échec de synchronisation est journalisé mais ne remonte jamais :
+    il ne doit pas invalider une validation humaine déjà persistée.
+
+    Args:
+        task_id: Identifiant de la tâche validée.
+        project_id: Identifiant du projet parent.
+    """
+    from src.db.database import AsyncSessionLocal
+    from src.api.services.pipeline_service import pipeline_service
+
+    try:
+        async with AsyncSessionLocal() as session:
+            task_result = await session.execute(
+                select(TaskModel).where(TaskModel.id == task_id)
+            )
+            task = task_result.scalar_one_or_none()
+            if task is None:
+                _router_logger.log_warning(
+                    f"Task {task_id} vanished before Git sync",
+                    "git_sync_task_missing",
+                    task_id=task_id,
+                )
+                return
+
+            project_result = await session.execute(
+                select(ProjectModel).where(ProjectModel.id == project_id)
+            )
+            project = project_result.scalar_one_or_none()
+
+            sync = await pipeline_service.sync_task_artifacts(
+                task=task,
+                project=project,
+                commit=True,
+                push=False,
+            )
+
+        if sync.success and sync.committed:
+            _router_logger.log_info(
+                f"Git sync complete for task {task_id}: {sync.commit_hash}",
+                "git_sync_complete",
+                task_id=task_id,
+                commit_hash=sync.commit_hash,
+                files_count=len(sync.files),
+            )
+        elif sync.success:
+            _router_logger.log_info(
+                f"No artifacts to sync for task {task_id}",
+                "git_sync_no_artifacts",
+                task_id=task_id,
+            )
+        else:
+            _router_logger.log_warning(
+                f"Git sync failed for task {task_id}: {sync.error}",
+                "git_sync_failed",
+                task_id=task_id,
+            )
+
+    except Exception as exc:
+        _router_logger.log_error(
+            f"Git sync raised for task {task_id}: {exc}",
+            exc,
+            "git_sync_exception",
+            task_id=task_id,
+        )
+
+
 def _get_safe_logs_preview(task) -> Optional[str]:
     """Helper sécurisé pour extraire un aperçu des logs sans risque de TypeError."""
     logs = getattr(task, 'logs', None)
@@ -757,6 +832,14 @@ async def human_validate_task(
                 "comments": request.comments
             }
         )
+
+        # Synchronisation Git des artefacts (uniquement si la tÃ¢che est approuvÃ©e)
+        if request.approved:
+            background_tasks.add_task(
+                _sync_task_artifacts_in_background,
+                task_id=task.id,
+                project_id=task.project_id,
+            )
 
         return _build_task_detail(task)
 

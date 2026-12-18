@@ -591,7 +591,7 @@ cli.add_command(commands_cli)
 # GESTION DES ERREURS
 # ==============================================================================
 
-@cli.resultcallback()
+@cli.result_callback()
 def handle_result(result, **kwargs):
     """Callback de gestion des résultats."""
     pass

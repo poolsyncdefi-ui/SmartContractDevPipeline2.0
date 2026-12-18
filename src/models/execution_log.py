@@ -80,7 +80,7 @@ class ExecutionLogModel(Base):
     
     # Horodatage et métriques (UTC time-aware avec lambda)
     created_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
         index=True,

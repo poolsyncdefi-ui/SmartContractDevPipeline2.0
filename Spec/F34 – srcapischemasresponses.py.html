@@ -47,7 +47,7 @@
   <ul>
     <li><strong>Design Générique &amp; Strong Typing :</strong> Utilisation de <code>Generic[T]</code> pour <code>PaginatedResponse</code> garantissant un typage strict des éléments contenus dans les collections paginées[cite: 18].</li>
     <li><strong>Standardisation de la Sérialisation Temporelle :</strong> Normalisation de la conversion <code>datetime</code> vers la norme ISO via la surcharge contrôlée de la méthode <code>model_dump()</code> dans <code>BaseResponse</code>[cite: 18].</li>
-    <li><strong>Séparation Synthèse / Détail (Summary vs Detail DTO Pattern) :</strong> Dualité d'exposition pour optimiser le transfert réseau (listes légères via <code>SummaryResponse</code>, consultations complètes via <code>DetailResponse</code>)[cite: 18].</li>
+    <li><strong>Séparation Synthèse / Détail (Summary vs Detail DTO Pattern) :</strong> Dualité d'exposition pour optimiser le transfert réseau (listes légères via <code>*SummaryResponse</code>, consultations complètes via <code>*DetailResponse</code>)[cite: 18].</li>
     <li><strong>Observabilité &amp; Traçabilité des Réponses :</strong> Inclusion explicite de métadonnées de corrélation (<code>request_id</code>, <code>timestamp</code>, <code>path</code>, <code>method</code>) dans les réponses d'erreur pour faciliter le débogage inter-services[cite: 18].</li>
   </ul>
 

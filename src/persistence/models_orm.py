@@ -78,16 +78,16 @@ class Sprint(Base):
     priority = Column(Integer, default=5)  # 1-10
 
     # Dates (UTC time-aware)
-    start_date = Column(DateTime, nullable=True)
-    end_date = Column(DateTime, nullable=True)
+    start_date = Column(DateTime(timezone=True), nullable=True)
+    end_date = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
         index=True
     )
     updated_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False
@@ -186,7 +186,7 @@ class TaskResult(Base):
 
     # Dates (UTC time-aware)
     timestamp = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
         index=True
@@ -247,12 +247,21 @@ class Artifact(Base):
 
     Relations:
         - task: TaskModel parent (many-to-one, optionnel)
+        - project: ProjectModel parent (many-to-one, optionnel)
     """
     __tablename__ = 'artifacts'
 
     # Identifiants
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     task_id = Column(String, ForeignKey('tasks.id', ondelete='SET NULL'), nullable=True, index=True)
+    # FK vers projects : requise par `ProjectModel.artifacts`
+    # (back_populates="project") defini dans src/models/project.py.
+    project_id = Column(
+        String,
+        ForeignKey('projects.id', ondelete='CASCADE'),
+        nullable=True,
+        index=True,
+    )
 
     # Informations
     type = Column(String, nullable=False, index=True)  # solidity, test, doc, abi, bytecode, etc.
@@ -268,7 +277,7 @@ class Artifact(Base):
 
     # Dates (UTC time-aware)
     created_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
         index=True
@@ -276,6 +285,8 @@ class Artifact(Base):
 
     # Relation
     task = relationship("TaskModel", back_populates="artifacts", lazy="selectin")
+    # Relation inverse de `ProjectModel.artifacts` (voir src/models/project.py)
+    project = relationship("ProjectModel", back_populates="artifacts", lazy="selectin")
 
     # Contraintes
     __table_args__ = (

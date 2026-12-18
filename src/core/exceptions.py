@@ -759,6 +759,58 @@ class FormalVerificationError(SecurityError):
         self.code = "FORMAL_VERIFICATION_ERROR"
 
 
+class ShieldOrchestratorError(SecurityError):
+    """
+    Erreur critique de l'orchestrateur de sécurité (Shield).
+
+    Levée lorsque l'orchestration ne peut pas démarrer ou echoue de facon
+    non recuperable (chemin de contrat invalide, etat interne incoherent).
+    """
+    def __init__(
+        self,
+        message: str,
+        details: Optional[Dict[str, Any]] = None,
+        code: str = "SHIELD_ORCHESTRATOR_ERROR",
+        **kwargs
+    ):
+        d = details or {}
+        d.update(kwargs)
+        super().__init__(message, code=code, details=d)
+
+
+class AnalysisError(SecurityError):
+    """
+    Erreur lors d'une analyse de sécurité (statique, fuzzing, dépendances).
+    """
+    def __init__(
+        self,
+        message: str,
+        details: Optional[Dict[str, Any]] = None,
+        tool: Optional[str] = None,
+        code: str = "ANALYSIS_ERROR",
+        **kwargs
+    ):
+        d = details or {}
+        d.update(kwargs)
+        super().__init__(message, tool=tool, code=code, details=d)
+
+
+class VerificationError(SecurityError):
+    """
+    Erreur lors de la vérification formelle ou de la vérification de contrat.
+    """
+    def __init__(
+        self,
+        message: str,
+        details: Optional[Dict[str, Any]] = None,
+        code: str = "VERIFICATION_ERROR",
+        **kwargs
+    ):
+        d = details or {}
+        d.update(kwargs)
+        super().__init__(message, code=code, details=d)
+
+
 # ==============================================================================
 # ERREURS D'ORCHESTRATION
 # ==============================================================================
@@ -818,6 +870,43 @@ class WorkflowBlockedError(OrchestrationError):
             message = f"Workflow '{workflow_id}' is blocked: no tasks ready"
         super().__init__(message, workflow_id=workflow_id)
         self.code = "WORKFLOW_BLOCKED"
+
+
+class CircuitBreakerOpenError(OrchestrationError):
+    """
+    Le circuit breaker est ouvert : l'appel est refuse sans etre execute.
+
+    Exception levee lorsqu'un composant protege par un circuit breaker est
+    en etat OPEN. Accepte soit un message simple, soit les parametres
+    detailles (task_id, retry_count, max_retries) pour un diagnostic complet.
+    """
+    def __init__(
+        self,
+        message: Optional[str] = None,
+        task_id: Optional[str] = None,
+        retry_count: Optional[int] = None,
+        max_retries: Optional[int] = None,
+        details: Optional[Dict[str, Any]] = None,
+        code: str = "CIRCUIT_BREAKER_OPEN",
+        **kwargs
+    ):
+        d = details or {}
+        d.update(kwargs)
+        if retry_count is not None:
+            d["retry_count"] = retry_count
+        if max_retries is not None:
+            d["max_retries"] = max_retries
+        if message is None:
+            if task_id and retry_count is not None and max_retries is not None:
+                message = (
+                    f"Circuit breaker open for task '{task_id}' "
+                    f"after {retry_count}/{max_retries} retries"
+                )
+            elif task_id:
+                message = f"Circuit breaker open for task '{task_id}'"
+            else:
+                message = "Circuit breaker is open"
+        super().__init__(message, workflow_id=task_id, code=code, details=d)
 
 
 class WorkflowTimeoutError(OrchestrationError):
@@ -1106,6 +1195,118 @@ def get_retry_delay(e: Exception, attempt: int) -> float:
     
     # Backoff exponentiel
     return base_delay * (2 ** attempt)
+
+
+# ==============================================================================
+# EXCEPTIONS COMPLEMENTAIRES (cycle de vie Web3, qualite, HITL)
+# ==============================================================================
+# Ces exceptions completent la hierarchie existante. Elles ne remplacent
+# aucun nom : `PipelineError` reste l'exception racine du pipeline.
+
+class ModelValidationError(ValidationError):
+    """
+    Echec de validation d'un modele (Pydantic ou type de parametre).
+    """
+    def __init__(self, message: str, model: Optional[str] = None, rule_id: str = "MODEL"):
+        details = {"model": model} if model else None
+        super().__init__(rule_id=rule_id, message=message, details=details)
+        self.code = "MODEL_VALIDATION_ERROR"
+
+
+class SchemaValidationError(ValidationError):
+    """
+    Echec de validation d'un schema (JSON Schema, signature, etc.).
+    """
+    def __init__(self, message: str, schema: Optional[str] = None, rule_id: str = "SCHEMA"):
+        details = {"schema": schema} if schema else None
+        super().__init__(rule_id=rule_id, message=message, details=details)
+        self.code = "SCHEMA_VALIDATION_ERROR"
+
+
+class AgentExecutionError(AgentError):
+    """
+    Echec lors de l'execution d'un agent.
+    """
+    def __init__(self, message: str, agent_id: str = "unknown", cause: Optional[Exception] = None):
+        super().__init__(agent_id=agent_id, message=message, cause=cause,
+                         code="AGENT_EXECUTION_ERROR")
+
+
+class QualityGateError(PipelineError):
+    """
+    Non-respect d'un seuil de qualite (couverture, complexite, score).
+    """
+    def __init__(
+        self,
+        message: str,
+        gate: Optional[str] = None,
+        threshold: Optional[float] = None,
+        actual: Optional[float] = None,
+    ):
+        details = {}
+        if gate:
+            details["gate"] = gate
+        if threshold is not None:
+            details["threshold"] = threshold
+        if actual is not None:
+            details["actual"] = actual
+        super().__init__(message, details, code="QUALITY_GATE_ERROR")
+
+
+class SecurityValidationError(SecurityError):
+    """
+    Detection de vulnerabilites critiques bloquantes (Slither/Mythril).
+    """
+    def __init__(self, message: str, vulnerabilities: Optional[List[Any]] = None):
+        details = {"vulnerabilities": vulnerabilities or []}
+        super().__init__(message, code="SECURITY_VALIDATION_ERROR", details=details)
+
+
+class ContractCompilationError(PipelineError):
+    """
+    Echec de compilation d'un contrat Solidity.
+    """
+    def __init__(self, message: str, contract: Optional[str] = None, output: Optional[str] = None):
+        details = {}
+        if contract:
+            details["contract"] = contract
+        if output:
+            details["output"] = output[:1000] + "..." if len(output) > 1000 else output
+        super().__init__(message, details, code="CONTRACT_COMPILATION_ERROR")
+
+
+class HumanValidationRequired(PipelineError):
+    """
+    Le pipeline est mis en pause et attend une decision humaine (HITL).
+
+    Exception de controle de flux : elle n'indique pas une panne mais une
+    attente volontaire de validation par un operateur.
+    """
+    def __init__(
+        self,
+        message: str = "Human validation required",
+        task_id: Optional[str] = None,
+        checkpoint: Optional[str] = None,
+    ):
+        details = {}
+        if task_id:
+            details["task_id"] = task_id
+        if checkpoint:
+            details["checkpoint"] = checkpoint
+        super().__init__(message, details, code="HUMAN_VALIDATION_REQUIRED")
+
+
+class ApprovalRejectedError(PipelineError):
+    """
+    Une validation humaine a ete refusee (rejet HITL).
+    """
+    def __init__(self, message: str = "Approval rejected", task_id: Optional[str] = None, reason: Optional[str] = None):
+        details = {}
+        if task_id:
+            details["task_id"] = task_id
+        if reason:
+            details["reason"] = reason
+        super().__init__(message, details, code="APPROVAL_REJECTED")
 
 
 # ==============================================================================

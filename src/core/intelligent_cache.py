@@ -8,7 +8,7 @@
 #              les appels redondants coûteux.
 # ==============================================================================
 
-from typing import Dict, Any, Optional, List, Callable, Union, Tuple, TypeVar, Generic
+from typing import Dict, Any, Optional, List, Callable, Union, Tuple, TypeVar, Generic, Awaitable
 from datetime import datetime, timezone, timedelta
 import hashlib
 import json
@@ -736,15 +736,45 @@ class IntelligentCache(Generic[T]):
     # MAINTENANCE
     # ==========================================================================
     
-    async def start(self) -> None:
-        """Démarre la tâche de maintenance."""
+    def start(self) -> None:
+        """
+        Démarre la tâche de maintenance (non bloquant).
+
+        Cette méthode est volontairement SYNCHRONE : elle est appelée depuis
+        les constructeurs de composants (agents, clients LLM, workflow...),
+        où `await` n'est pas disponible. La tâche est créée seulement si une
+        boucle d'événements tourne ; sinon le démarrage est différé et
+        `ensure_started()` la lancera au premier usage asynchrone.
+        """
         if self._running:
             return
-        
+
         self._running = True
-        self._maintenance_task = asyncio.create_task(self._maintenance_loop())
-        logger.info(f"Cache {self._cache_id} maintenance started")
-    
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # Hors boucle : la maintenance demarrera via ensure_started()
+            loop = None
+
+        if loop is not None:
+            self._maintenance_task = loop.create_task(self._maintenance_loop())
+            logger.info(f"Cache {self._cache_id} maintenance started")
+        else:
+            logger.debug(
+                f"Cache {self._cache_id} maintenance deferred (no running loop)"
+            )
+
+    def ensure_started(self) -> None:
+        """Lance la maintenance si elle ne tourne pas encore (appel async-safe)."""
+        if not self._running:
+            self.start()
+        elif self._maintenance_task is None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            self._maintenance_task = loop.create_task(self._maintenance_loop())
+
     async def stop(self) -> None:
         """Arrête la tâche de maintenance."""
         self._running = False

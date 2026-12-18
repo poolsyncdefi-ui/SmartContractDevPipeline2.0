@@ -8,7 +8,7 @@
 #              Version refactorisée avec horodatages timezone-aware.
 # ==============================================================================
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
 from typing import List, Dict, Optional, Any, Union, Set, Literal
 from datetime import datetime, timezone, timedelta
 from enum import Enum
@@ -158,7 +158,10 @@ class Skill(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Métadonnées supplémentaires")
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="Date de création")
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="Date de mise à jour")
-    
+
+    # Accepte l'instanciation par `id=` (alias) ET par `skill_id=` (nom du champ)
+    model_config = ConfigDict(populate_by_name=True)
+
     @field_validator('skill_id')
     @classmethod
     def validate_id(cls, v: str) -> str:
@@ -198,6 +201,8 @@ class BestPractice(BaseModel):
     Bonne pratique de validation.
     Une règle qui peut être appliquée pour vérifier la qualité du code.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     practice_id: str = Field(..., min_length=1, max_length=100, validation_alias="id", serialization_alias="id")
     domain: str = Field(..., description="Domaine d'application (solidity, react, security, devops, general)")
     rule: str = Field(..., description="Règle de validation")
@@ -229,6 +234,8 @@ class Task(BaseModel):
     Tâche à exécuter par un agent.
     Une tâche est une unité de travail dans le DAG.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     task_id: str = Field(..., min_length=1, max_length=100, validation_alias="id", serialization_alias="id")
     name: str = Field(..., min_length=1, max_length=100)
     agent_id: str = Field(..., description="ID de l'agent cible")
@@ -307,6 +314,8 @@ class Sprint(BaseModel):
     Sprint de développement.
     Un sprint est un ensemble de tâches à exécuter.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     sprint_id: str = Field(..., min_length=1, max_length=100, validation_alias="id", serialization_alias="id")
     name: str = Field(..., min_length=1, max_length=100)
     project_id: str = Field(..., description="ID du projet")
@@ -423,8 +432,88 @@ class ProjectConfig(BaseModel):
 
 
 # ==============================================================================
-# MODÈLE ARTIFACT (ARTEFACT)
+# MODÈLE SECURITY (AUDIT SHIELD)
 # ==============================================================================
+
+class SecuritySeverity(str, Enum):
+    """Niveau de sévérité d'une vulnérabilité de sécurité (audit Shield)."""
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+    INFO = "info"
+    UNKNOWN = "unknown"
+
+
+class SecurityFinding(BaseModel):
+    """
+    Vulnérabilité détectée lors d'un audit de sécurité.
+
+    Produite par l'orchestrateur Shield à partir des analyses statiques
+    (Slither), formelles (Halmos), de fuzzing ou de simulation d'attaques.
+    """
+    id: str = Field(..., description="Identifiant unique du finding")
+    task_id: str = Field(..., description="Tâche associée")
+    severity: SecuritySeverity = Field(..., description="Sévérité de la vulnérabilité")
+    title: str = Field(..., min_length=1, max_length=200, description="Titre court")
+    description: str = Field(..., description="Description détaillée")
+    location: str = Field(..., description="Emplacement dans le code")
+    line: Optional[int] = Field(default=None, ge=1, description="Numéro de ligne")
+    tool: str = Field(default="unknown", description="Outil ayant détecté la vulnérabilité")
+    cwe_id: Optional[str] = Field(default=None, description="Identifiant CWE")
+    recommendation: Optional[str] = Field(default=None, description="Recommandation de correction")
+    detected_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        description="Horodatage de détection"
+    )
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def normalize_severity(cls, v):
+        """Accepte une chaîne libre (ex. 'high') ou un SecuritySeverity."""
+        if isinstance(v, SecuritySeverity):
+            return v
+        if isinstance(v, str):
+            try:
+                return SecuritySeverity(v.lower())
+            except ValueError:
+                return SecuritySeverity.UNKNOWN
+        return v
+
+
+class SecurityReport(BaseModel):
+    """
+    Rapport consolidé d'un audit de sécurité.
+
+    Agrège les findings, le score de sécurité et les métadonnées
+    d'exécution de l'orchestrateur Shield.
+    """
+    task_id: str = Field(..., description="Tâche auditée")
+    contract_path: str = Field(..., description="Chemin du contrat")
+    contract_name: Optional[str] = Field(default=None, description="Nom du contrat")
+    security_score: float = Field(default=0.0, ge=0.0, le=100.0, description="Score de sécurité (0-100)")
+    findings: List[SecurityFinding] = Field(default_factory=list, description="Vulnérabilités détectées")
+    generated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc),
+        description="Horodatage de génération"
+    )
+    metadata: Dict[str, Any] = Field(default_factory=dict, description="Métadonnées d'exécution")
+
+    @property
+    def is_secure(self) -> bool:
+        """True si aucune vulnérabilité critique ou haute n'a été détectée."""
+        return not any(
+            f.severity in (SecuritySeverity.CRITICAL, SecuritySeverity.HIGH)
+            for f in self.findings
+        )
+
+    def count_by_severity(self) -> Dict[str, int]:
+        """Compte les findings par niveau de sévérité."""
+        counts: Dict[str, int] = {s.value: 0 for s in SecuritySeverity}
+        for f in self.findings:
+            counts[f.severity.value] = counts.get(f.severity.value, 0) + 1
+        return counts
+
 
 class ArtifactType(str, Enum):
     """Types d'artefacts."""
@@ -443,6 +532,8 @@ class Artifact(BaseModel):
     """
     Artefact produit par le pipeline.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     artifact_id: str = Field(..., min_length=1, max_length=100, validation_alias="id", serialization_alias="id")
     type: ArtifactType = Field(..., description="Type d'artefact")
     content: str = Field(..., description="Contenu textuel")
@@ -486,6 +577,8 @@ class Feedback(BaseModel):
     """
     Retour humain pour le RLHF.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     feedback_id: str = Field(default_factory=lambda: str(uuid.uuid4()), validation_alias="id", serialization_alias="id")
     task_id: str = Field(..., description="ID de la tâche concernée")
     user_id: str = Field(..., description="ID de l'utilisateur")
@@ -510,6 +603,8 @@ class Notification(BaseModel):
     """
     Notification à envoyer aux utilisateurs.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     notification_id: str = Field(default_factory=lambda: str(uuid.uuid4()), validation_alias="id", serialization_alias="id")
     type: NotificationLevel = Field(default=NotificationLevel.INFO, description="Niveau de notification")
     title: str = Field(..., min_length=1, max_length=200, description="Titre de la notification")
@@ -528,6 +623,8 @@ class Event(BaseModel):
     """
     Événement système.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     event_id: str = Field(default_factory=lambda: str(uuid.uuid4()), validation_alias="id", serialization_alias="id")
     type: EventType = Field(..., description="Type d'événement")
     source: str = Field(..., description="Source de l'événement")
@@ -581,6 +678,8 @@ class Webhook(BaseModel):
     """
     Configuration d'un webhook.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     webhook_id: str = Field(default_factory=lambda: str(uuid.uuid4()), validation_alias="id", serialization_alias="id")
     url: str = Field(..., description="URL du webhook")
     events: List[EventType] = Field(..., description="Événements déclencheurs")
@@ -629,6 +728,8 @@ class Deployment(BaseModel):
     """
     Informations de déploiement d'un contrat.
     """
+    # Accepte l'instanciation par `id=` (alias) ET par le nom du champ
+    model_config = ConfigDict(populate_by_name=True)
     deployment_id: str = Field(default_factory=lambda: str(uuid.uuid4()), validation_alias="id", serialization_alias="id")
     contract_name: str = Field(..., description="Nom du contrat")
     contract_address: str = Field(..., description="Adresse déployée")

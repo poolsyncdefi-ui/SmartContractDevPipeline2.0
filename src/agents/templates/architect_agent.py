@@ -365,10 +365,26 @@ class ArchitectAgent(AbstractAgent):
             # 11. Persistance de l'analyse
             self._analysis_history.append(analysis)
             
-            # 12. Mise en cache
-            await self._cache.set(cache_key, analysis.to_dict(), ttl=3600, tags=[project_id])
+            # 12. Construction du resultat complet
+            result = {
+                "status": "success",
+                "analysis": analysis.to_dict(),
+                "dag": [t.to_dict() for t in dag],
+                "skills_required": list(skills_required),
+                "missing_skills": list(missing_skills),
+                "complexity_score": complexity,
+                "estimated_duration": analysis.estimated_duration,
+                "metadata": {
+                    "execution_time": (datetime.now(timezone.utc) - start_time).total_seconds()
+                }
+            }
+
+            # 13. Mise en cache du resultat COMPLET (et non de la seule analyse) :
+            #     sinon un cache hit renvoyait un dict sans `dag`/`status` et
+            #     l'appelant recevait un resultat inexploitable.
+            await self._cache.set(cache_key, result, ttl=3600, tags=[project_id])
             
-            # 13. Logging de l'execution
+            # 14. Logging de l'execution
             await self._log_execution(
                 task_data=task_data,
                 result={
@@ -389,19 +405,6 @@ class ArchitectAgent(AbstractAgent):
                 missing_skills=len(missing_skills),
                 complexity=complexity
             )
-            
-            result = {
-                "status": "success",
-                "analysis": analysis.to_dict(),
-                "dag": [t.to_dict() for t in dag],
-                "skills_required": list(skills_required),
-                "missing_skills": list(missing_skills),
-                "complexity_score": complexity,
-                "estimated_duration": analysis.estimated_duration,
-                "metadata": {
-                    "execution_time": (datetime.now(timezone.utc) - start_time).total_seconds()
-                }
-            }
             
             return result
             
@@ -572,7 +575,16 @@ class ArchitectAgent(AbstractAgent):
             skills = self._extract_task_skills(task_spec)
             
             # Extraction des dependances (robustesse)
-            deps = task_spec.get("dependencies") or []
+            # Les specifications YAML utilisent indifferemment `depends_on`,
+            # `dependencies` ou `depends`. Sans cette tolerance, le DAG etait
+            # produit sans aucune arete et toutes les taches devenaient
+            # independantes.
+            deps = (
+                task_spec.get("depends_on")
+                or task_spec.get("dependencies")
+                or task_spec.get("depends")
+                or []
+            )
             if not isinstance(deps, list):
                 deps = [deps] if deps else []
             

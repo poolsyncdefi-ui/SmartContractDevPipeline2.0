@@ -63,7 +63,7 @@ DEFAULT_MODULES: List[Tuple[str, str]] = [
     # (nom du module, description courte)
     ("src.core.models", "Core models (TaskStatus, LogLevel, etc.)"),
     ("src.core.exceptions", "Core exceptions"),
-    ("src.utils.structured_logger", "Structured logger"),
+    ("src.core.structured_logger", "Structured logger"),
     ("src.communication.message_models", "Message models"),
     ("src.communication.message_bus", "Message bus"),
     ("src.agents.base.abstract_agent", "Abstract agent"),

@@ -7,7 +7,7 @@
   <div class="model-group">
     <h5>Endpoints de Création &amp; Consultation Unitaire</h5>
     <ul>
-      <li><code>create_project(payload: ProjectCreateRequest, db: AsyncSession)</code> : Route <code>POST /</code> permettant de créer un nouveau projet, de persister ses spécifications YAML en BDD et d'amorcer le pipeline via l'<code>ArchitectAgent</code>.</li>
+      <li><code>create_project(payload: CreateProjectRequest, db: AsyncSession)</code> : Route <code>POST /</code> permettant de créer un nouveau projet, de persister ses spécifications YAML en BDD, de notifier les clients WebSocket et d'amorcer le pipeline via <code>PipelineService.plan_project()</code> en tâche de fond (<code>_plan_project_in_background</code>), qui instancie l'<code>ArchitectAgent</code> pour produire le DAG.</li>
       <li><code>get_project(project_id: str, db: AsyncSession)</code> : Route <code>GET /{project_id}</code> permettant de récupérer les détails complets d'un projet à partir de son identifiant UUID.</li>
     </ul>
   </div>
@@ -32,14 +32,14 @@
   <h4>2. Bonnes Pratiques Appliquées</h4>
   <ul>
     <li><strong>Injection de Dépendances Asynchrones :</strong> Utilisation systématique du pattern <code>Depends(get_async_db)</code> pour fournir une session SQLAlchemy asynchrone non-bloquante (<code>AsyncSession</code>) à chaque requête.</li>
-    <li><strong>Découplage DTO / Modèle ORM :</strong> Séparation stricte entre la couche de données (<code>ProjectModel</code>) et les objets d'échange API (<code>ProjectCreateRequest</code>, <code>ProjectResponse</code>), validés automatiquement via Pydantic.</li>
+    <li><strong>Découplage DTO / Modèle ORM :</strong> Séparation stricte entre la couche de données (<code>ProjectModel</code>) et les objets d'échange API (<code>CreateProjectRequest</code>, <code>ProjectDetailResponse</code>), validés automatiquement via Pydantic.</li>
     <li><strong>Gestion Normalisée des Erreurs HTTP :</strong> Levée explicite d'exceptions typées (ex: <code>HTTPException(status_code=404, detail="Project not found")</code>) assurant un retour d'erreur homogène au client.</li>
     <li><strong>Asynchronisme Natif &amp; Non-Bloquant :</strong> Opérations BDD intégralement asynchrones via <code>await db.commit()</code>, <code>await db.refresh()</code> et <code>await db.get()</code> pour une montée en charge optimale.</li>
   </ul>
 
   <h4>3. Points Remarquables</h4>
   <ul>
-    <li><strong>Intégration Moteur d'Orchestration (Event-Driven) :</strong> La création d'un projet ne se limite pas à la BDD ; elle prépare l'instanciation du <code>WorkflowEngine</code> et du composant <code>ArchitectAgent</code> pour déclencher la génération automatique des contrats.</li>
+    <li><strong>Intégration Moteur d'Orchestration (Event-Driven) :</strong> La création d'un projet ne se limite pas à la BDD : elle amorce immédiatement le pipeline via <code>PipelineService.plan_project()</code>, qui instancie l'<code>ArchitectAgent</code> pour produire le DAG puis persiste les tâches. L'amorçage s'exécute en <code>BackgroundTasks</code> (<code>_plan_project_in_background</code>) pour ne pas bloquer la réponse HTTP. Le <code>WorkflowEngine</code> prend ensuite le relais pour l'exécution du DAG.</li>
     <li><strong>Génération Univoque d'Identifiants :</strong> Attribution automatique d'UUID v4 pour garantir l'unicité globale des identifiants de projet dans tout le pipeline distribué.</li>
     <li><strong>Routage Modulaire FastAPI :</strong> Déclaration isolée via <code>APIRouter(prefix="/projects", tags=["projects"])</code> facilitant l'inclusion dans l'application principale et la génération automatique de la documentation OpenAPI / Swagger.</li>
   </ul>
@@ -60,7 +60,7 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 
 @router.post("/", response_model=ProjectResponse)
 async def create_project(
-    payload: ProjectCreateRequest,
+    payload: CreateProjectRequest,
     db: AsyncSession = Depends(get_async_db)
 ):
     """Crée un projet et initialise l'ArchitectAgent."""
@@ -131,6 +131,6 @@ GET /api/projects/search?query=vault+security
   <ul>
     <li>6 Endpoints REST couvrant la création, consultation, listing paginé, recherche textuelle et cycle de vie des projets.</li>
     <li>Intégration asynchrone complète avec SQLAlchemy (<code>AsyncSession</code>) et validation stricte via les DTOs Pydantic.</li>
-    <li>Hook prêt pour l'amorçage automatique du <code>WorkflowEngine</code> et de l'<code>ArchitectAgent</code>.</li>
+    <li>Amorçage automatique du pipeline : <code>create_project</code> délègue à <code>PipelineService.plan_project()</code> en tâche de fond. L'<code>ArchitectAgent</code> analyse la spécification YAML et crée les tâches du DAG ; le <code>WorkflowEngine</code> les exécute ensuite.</li>
   </ul>
 </div>

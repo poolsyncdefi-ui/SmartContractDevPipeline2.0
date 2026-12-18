@@ -243,7 +243,6 @@ class FeedbackAgent(AbstractAgent):
         FeedbackType.FEATURE_REQUEST: FeedbackSeverity.MEDIUM,
         FeedbackType.DOCUMENTATION: FeedbackSeverity.LOW,
         FeedbackType.STYLE_ISSUE: FeedbackSeverity.LOW,
-        FeedbackType.SUGGESTION: FeedbackSeverity.LOW,
         FeedbackType.APPROVAL: FeedbackSeverity.LOW,
         FeedbackType.CLARIFICATION: FeedbackSeverity.LOW,
         FeedbackType.REJECTION: FeedbackSeverity.HIGH,

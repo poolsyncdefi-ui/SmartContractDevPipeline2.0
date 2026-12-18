@@ -69,6 +69,89 @@ _db_retry = AdaptiveRetry(
 # UTILITAIRES
 # ==============================================================================
 
+async def _plan_project_in_background(
+    project_id: str,
+    project_name: str,
+    spec_yaml: str,
+) -> None:
+    """
+    Amorce le pipeline pour un projet nouvellement créé.
+
+    Exécute l'ArchitectAgent sur la spécification YAML, puis persiste les
+    tâches du DAG. Appelée en `BackgroundTasks` : elle ouvre sa propre
+    session SQLAlchemy (aucune session de requête ne doit être partagée
+    entre la réponse HTTP et une tâche de fond).
+
+    Args:
+        project_id: Identifiant du projet.
+        project_name: Nom du projet.
+        spec_yaml: Contenu YAML de la spécification.
+    """
+    if not spec_yaml:
+        _router_logger.log_warning(
+            "No spec_yaml provided, skipping pipeline planning",
+            "planning_skipped",
+            project_id=project_id,
+        )
+        return
+
+    from src.db.database import AsyncSessionLocal
+    from src.api.services.pipeline_service import pipeline_service
+
+    try:
+        async with AsyncSessionLocal() as session:
+            result = await pipeline_service.plan_project(
+                project_id=project_id,
+                spec_yaml=spec_yaml,
+                project_name=project_name,
+                session=session,
+            )
+
+            if not result.success:
+                _router_logger.log_warning(
+                    f"Pipeline planning failed: {result.error}",
+                    "planning_failed",
+                    project_id=project_id,
+                )
+                return
+
+            _router_logger.log_info(
+                f"Pipeline planning complete: {len(result.tasks_created)} tasks",
+                "planning_complete",
+                project_id=project_id,
+                tasks_count=len(result.tasks_created),
+                workflow_id=result.workflow_id,
+            )
+
+            if not result.tasks_created:
+                return
+
+            # Execution du DAG : instancie les agents requis puis lance le
+            # WorkflowEngine sur les taches planifiees.
+            execution = await pipeline_service.execute_project(
+                project_id=project_id,
+                session=session,
+            )
+
+        _router_logger.log_info(
+            f"Pipeline execution finished: {execution.status}",
+            "execution_complete",
+            project_id=project_id,
+            status=execution.status,
+            completed=execution.completed,
+            failed=execution.failed,
+            total=execution.total,
+        )
+
+    except Exception as exc:
+        _router_logger.log_error(
+            f"Pipeline planning/execution raised: {exc}",
+            exc,
+            "pipeline_exception",
+            project_id=project_id,
+        )
+
+
 def _build_project_summary(p) -> ProjectSummaryResponse:
     """
     Construit un résumé de projet à partir d'un modèle ORM.
@@ -343,7 +426,16 @@ async def create_project(
             project.status.value if project.status else "CREATED",
             {"name": project.name, "action": "created"}
         )
-        
+
+        # Amorçage du pipeline (ArchitectAgent -> DAG -> tÃ¢ches)
+        # ExÃ©cutÃ© en tÃ¢che de fond pour ne pas bloquer la rÃ©ponse HTTP.
+        background_tasks.add_task(
+            _plan_project_in_background,
+            project_id=project.id,
+            project_name=project.name,
+            spec_yaml=request.spec_yaml,
+        )
+
         return _build_project_detail(project)
         
     except ValidationError as e:

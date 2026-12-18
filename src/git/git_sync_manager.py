@@ -515,7 +515,8 @@ class GitSyncManager:
                 f"Commit created: {commit_hash[:8]}",
                 "git_commit_completed",
                 commit_hash=commit_hash[:8],
-                message=message[:100]
+                # `commit_message` : `message` est reserve au 1er argument de log_info
+                commit_message=message[:100]
             )
             logger.info(f"Commit created: {commit_hash[:8]} - {message}")
             return commit_hash

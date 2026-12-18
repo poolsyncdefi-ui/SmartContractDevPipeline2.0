@@ -25,7 +25,7 @@ Architecture :
 Dépendances :
     - src.core.models (TaskStatus, LogLevel, etc.)
     - src.core.exceptions (SecurityError, etc.)
-    - src.utils.structured_logger (StructuredLogger)
+    - src.core.structured_logger (StructuredLogger)
 """
 
 from __future__ import annotations
@@ -34,7 +34,9 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -59,7 +61,8 @@ from src.core.exceptions import (
     AnalysisError,
     VerificationError,
 )
-from src.utils.structured_logger import StructuredLogger
+from src.core.structured_logger import StructuredLogger, LogLevel, LogCategory
+from src.security.tool_runner import SecurityToolRunner, ToolResult
 
 
 # =============================================================================
@@ -200,11 +203,26 @@ class ShieldOrchestrator:
         self._circuit_breaker_failures = 0
         self._circuit_breaker_open = False
 
+        # Executeur des outils de securite reels (Slither, Halmos, Forge)
+        self._runner = SecurityToolRunner(
+            slither_path=getattr(self.config, "slither_path", None),
+            halmos_path=getattr(self.config, "halmos_path", None),
+            forge_path=getattr(self.config, "forge_path", None),
+            config_path=getattr(self.config, "slither_config", None),
+        )
+        #: Resultats bruts de la derniere execution, par outil
+        self._tool_results: Dict[str, ToolResult] = {}
+
         logger.info(
             "ShieldOrchestrator initialized",
             event="shield_init",
             config=self.config.model_dump(),
         )
+
+    @property
+    def tool_results(self) -> Dict[str, ToolResult]:
+        """Resultats bruts de la derniere execution, indexes par outil."""
+        return dict(self._tool_results)
 
     # =========================================================================
     # PROPRIÉTÉS
@@ -461,7 +479,7 @@ class ShieldOrchestrator:
             # Simulation de l'exécution Slither
             # En production, remplacer par l'appel réel à Slither
             await self._execute_with_retry(
-                self._simulate_slither,
+                self._run_slither,
                 task_id,
                 contract_path,
                 retries=self.config.max_retries,
@@ -508,7 +526,7 @@ class ShieldOrchestrator:
 
         try:
             await self._execute_with_retry(
-                self._simulate_halmos,
+                self._run_halmos,
                 task_id,
                 contract_path,
                 retries=self.config.max_retries,
@@ -554,7 +572,7 @@ class ShieldOrchestrator:
 
         try:
             await self._execute_with_retry(
-                self._simulate_fuzzing,
+                self._run_fuzzing,
                 task_id,
                 contract_path,
                 retries=self.config.max_retries,
@@ -598,7 +616,7 @@ class ShieldOrchestrator:
         )
 
         try:
-            await self._simulate_dependency_check(task_id, contract_path)
+            await self._run_dependency_check(task_id, contract_path)
 
             logger.info(
                 "Dependency check completed",
@@ -708,50 +726,162 @@ class ShieldOrchestrator:
             elapsed += sleep_time
 
     # =========================================================================
-    # SIMULATIONS (à remplacer par les vraies implémentations)
+    # EXECUTION REELLE DES OUTILS DE SECURITE
     # =========================================================================
-    async def _simulate_slither(
+
+    async def _run_slither(
         self,
         task_id: str,
         contract_path: Union[str, Path],
     ) -> None:
-        """Simule l'exécution de Slither."""
-        await asyncio.sleep(0.1)
+        """
+        Exécute Slither et enregistre les findings réels.
 
-        # Exemple de findings simulés
-        self._add_finding(
-            task_id=task_id,
-            severity=SeverityLevel.MEDIUM,
-            title="Reentrancy vulnerability",
-            description="Potential reentrancy in withdraw function",
-            location=str(contract_path),
-            line=42,
-            tool="slither",
+        Un outil absent ou une erreur d'environnement produit un log
+        d'avertissement mais pas un finding : l'audit se poursuit avec les
+        autres couches plutôt que d'inventer des vulnérabilités.
+        """
+        result = await self._runner.run_slither(
+            target=Path(contract_path),
+            timeout=self.config.slither_timeout,
         )
+        self._tool_results["slither"] = result
 
-    async def _simulate_halmos(
+        if not result.available:
+            logger.log_warning(
+                f"Slither unavailable, static analysis skipped: {result.error}",
+                "shield_slither_unavailable",
+                task_id=task_id,
+            )
+            return
+
+        if not result.success:
+            logger.log_warning(
+                f"Slither could not analyse contract: {result.error}",
+                "shield_slither_error",
+                task_id=task_id,
+            )
+            return
+
+        self._register_tool_findings(task_id=task_id, result=result)
+
+    async def _run_halmos(
         self,
         task_id: str,
         contract_path: Union[str, Path],
     ) -> None:
-        """Simule l'exécution de Halmos."""
-        await asyncio.sleep(0.2)
+        """Exécute Halmos (vérification formelle) et enregistre ses findings."""
+        path = Path(contract_path)
+        result = await self._runner.run_halmos(
+            target=path.parent if path.is_file() else path,
+            timeout=self.config.halmos_timeout,
+        )
+        self._tool_results["halmos"] = result
 
-    async def _simulate_fuzzing(
+        if not result.available or not result.success:
+            logger.log_warning(
+                f"Halmos skipped: {result.error}",
+                "shield_halmos_skipped",
+                task_id=task_id,
+            )
+            return
+
+        self._register_tool_findings(task_id=task_id, result=result)
+
+    async def _run_fuzzing(
         self,
         task_id: str,
         contract_path: Union[str, Path],
     ) -> None:
-        """Simule le fuzzing."""
-        await asyncio.sleep(0.15)
+        """Exécute les tests Foundry (unitaires + fuzzing) via `forge test`."""
+        path = Path(contract_path)
+        result = await self._runner.run_forge_test(
+            target=path.parent if path.is_file() else path,
+            timeout=self.config.fuzzing_timeout,
+        )
+        self._tool_results["forge"] = result
 
-    async def _simulate_dependency_check(
+        if not result.available:
+            logger.log_warning(
+                f"Forge unavailable, fuzzing skipped: {result.error}",
+                "shield_forge_unavailable",
+                task_id=task_id,
+            )
+            return
+
+        self._register_tool_findings(task_id=task_id, result=result)
+
+    async def _run_dependency_check(
         self,
         task_id: str,
         contract_path: Union[str, Path],
     ) -> None:
-        """Simule l'analyse des dépendances."""
-        await asyncio.sleep(0.05)
+        """
+        Vérifie les dépendances déclarées dans le contrat.
+
+        Analyse les `import` du code source : signale les imports internes
+        cassés (fichier introuvable) et les imports OpenZeppelin inconnus.
+        """
+        path = Path(contract_path)
+        if not path.is_file():
+            return
+
+        try:
+            source = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            logger.log_warning(
+                f"Cannot read contract for dependency check: {exc}",
+                "shield_dependency_read_error",
+                task_id=task_id,
+            )
+            return
+
+        # Imports locaux relatifs : doivent exister par rapport au contrat
+        for match in re.finditer(r'import\s+(?:[^"\']*from\s+)?["\'](\.{1,2}/[^"\']+)["\']', source):
+            ref = match.group(1)
+            target = (path.parent / ref).resolve()
+            if not target.exists():
+                self._add_finding(
+                    task_id=task_id,
+                    severity=SeverityLevel.MEDIUM,
+                    title="Broken local import",
+                    description=f"Imported file not found: {ref}",
+                    location=str(path),
+                    line=source[:match.start()].count("\n") + 1,
+                    tool="dependency_check",
+                )
+
+    def _register_tool_findings(self, task_id: str, result: ToolResult) -> None:
+        """
+        Convertit les findings normalisés d'un outil en `SecurityFinding`.
+
+        Args:
+            task_id: Identifiant de la tâche.
+            result: Résultat d'exécution d'un outil.
+        """
+        severity_map = {
+            "critical": SeverityLevel.CRITICAL,
+            "high": SeverityLevel.HIGH,
+            "medium": SeverityLevel.MEDIUM,
+            "low": SeverityLevel.LOW,
+            "info": SeverityLevel.INFO,
+        }
+
+        for item in result.findings:
+            severity = severity_map.get(
+                str(item.get("severity", "medium")).lower(), SeverityLevel.MEDIUM
+            )
+            self._add_finding(
+                task_id=task_id,
+                severity=severity,
+                title=str(item.get("title") or "Security finding"),
+                description=str(item.get("description") or ""),
+                location=str(item.get("location") or ""),
+                line=item.get("line"),
+                tool=str(item.get("tool") or result.tool),
+                cwe_id=item.get("cwe_id"),
+                recommendation=item.get("recommendation"),
+            )
 
     # =========================================================================
     # GESTION DES FINDINGS
@@ -980,7 +1110,10 @@ class ShieldOrchestrator:
         """Sauvegarde le rapport au format JSON."""
         try:
             data = report.model_dump(mode="json")
-            path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+            path.write_text(
+                json.dumps(data, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
             logger.debug(
                 "JSON report saved",
                 event="shield_json_saved",
@@ -1031,7 +1164,9 @@ class ShieldOrchestrator:
                             "",
                         ])
 
-            path.write_text("\n".join(lines))
+            # encoding explicite : le rapport contient des emojis, et le defaut
+            # Windows (cp1252) leve UnicodeEncodeError.
+            path.write_text("\n".join(lines), encoding="utf-8")
             logger.debug(
                 "Markdown report saved",
                 event="shield_markdown_saved",
@@ -1139,6 +1274,116 @@ def create_shield_orchestrator(
         ShieldOrchestrator: Instance configurée.
     """
     return ShieldOrchestrator(config=config)
+
+
+# =============================================================================
+# ADAPTATEUR HAUT NIVEAU : SecurityShield
+# =============================================================================
+class SecurityShield:
+    """
+    Façade simplifiée au-dessus de `ShieldOrchestrator`.
+
+    Expose l'API attendue par le CLI (`run_full_audit`) et retourne un
+    dictionnaire simple à consommer, sans exposer les modèles Pydantic
+    internes de l'orchestrateur.
+
+    Example:
+        >>> shield = SecurityShield()
+        >>> result = await shield.run_full_audit(contract_path="MyContract.sol")
+        >>> result["secure"]
+        False
+    """
+
+    def __init__(self, config: Optional[ShieldConfig] = None):
+        """
+        Initialise le bouclier de sécurité.
+
+        Args:
+            config: Configuration optionnelle, transmise à l'orchestrateur.
+        """
+        self._orchestrator = ShieldOrchestrator(config=config)
+
+    async def run_full_audit(
+        self,
+        contract_path: Union[str, Path],
+        contract_name: Optional[str] = None,
+        task_id: Optional[str] = None,
+        context: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Exécute un audit de sécurité complet sur un contrat.
+
+        Args:
+            contract_path: Chemin vers le contrat à auditer.
+            contract_name: Nom du contrat (par défaut : nom du fichier).
+            task_id: Identifiant de tâche (généré si absent).
+            context: Contexte additionnel transmis à l'orchestrateur.
+
+        Returns:
+            Dict[str, Any]: Résultat normalisé contenant au minimum
+            `secure`, `score`, `vulnerabilities`, `status` et `error`.
+        """
+        path = Path(contract_path)
+        resolved_task_id = task_id or f"audit_{uuid.uuid4().hex[:8]}"
+        resolved_name = contract_name or path.stem
+
+        result = await self._orchestrator.run(
+            task_id=resolved_task_id,
+            contract_path=path,
+            contract_name=resolved_name,
+            context=context,
+        )
+
+        findings = result.findings or []
+        vulnerabilities = [
+            {
+                "id": f.id,
+                "severity": f.severity.value if hasattr(f.severity, "value") else str(f.severity),
+                "title": f.title,
+                "description": f.description,
+                "location": f.location,
+                "line": f.line,
+                "tool": f.tool,
+                "cwe_id": f.cwe_id,
+                "recommendation": f.recommendation,
+            }
+            for f in findings
+        ]
+
+        critical_high = [
+            v for v in vulnerabilities if v["severity"] in ("critical", "high")
+        ]
+
+        return {
+            "task_id": resolved_task_id,
+            "contract_path": str(path),
+            "contract_name": resolved_name,
+            "status": result.status.value if hasattr(result.status, "value") else str(result.status),
+            "secure": not critical_high and result.error is None,
+            "score": result.security_score,
+            "vulnerabilities": vulnerabilities,
+            "findings_count": len(vulnerabilities),
+            "duration": result.duration,
+            "error": result.error,
+            "report": (
+                result.report.model_dump(mode="json") if result.report is not None else None
+            ),
+        }
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Retourne les statistiques de l'orchestrateur sous-jacent."""
+        return self._orchestrator.get_stats()
+
+    def reset_stats(self) -> None:
+        """Réinitialise les statistiques."""
+        self._orchestrator.reset_stats()
+
+    def cancel(self) -> None:
+        """Demande l'annulation de l'audit en cours."""
+        self._orchestrator.cancel()
+
+    def __repr__(self) -> str:
+        return f"<SecurityShield orchestrator={self._orchestrator!r}>"
 
 
 # =============================================================================

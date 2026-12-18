@@ -278,6 +278,85 @@ class StructuredLogger:
     def log_critical(self, message: str, event_type: str = "critical", **kwargs) -> None:
         """Log un message critique."""
         self.log_event(event_type, message, LogLevel.CRITICAL, **kwargs)
+
+    # ==========================================================================
+    # COMPATIBILITÉ API `logging` (stdlib)
+    # ==========================================================================
+    # Permet d'utiliser StructuredLogger partout où un logger standard est
+    # attendu (logger.info / .debug / .warning / .error / .critical), tout en
+    # conservant la sortie structurée. Le paramètre optionnel `event` sert de
+    # type d'événement ; les autres kwargs deviennent le contexte du log.
+
+    def info(self, message: str, *args, **kwargs) -> None:
+        """Équivalent de `logging.Logger.info`."""
+        self._stdlib_log(LogLevel.INFO, message, args, kwargs, default_event="info")
+
+    def debug(self, message: str, *args, **kwargs) -> None:
+        """Équivalent de `logging.Logger.debug`."""
+        self._stdlib_log(LogLevel.DEBUG, message, args, kwargs, default_event="debug")
+
+    def warning(self, message: str, *args, **kwargs) -> None:
+        """Équivalent de `logging.Logger.warning`."""
+        self._stdlib_log(LogLevel.WARNING, message, args, kwargs, default_event="warning")
+
+    # Alias historique de `warning`
+    warn = warning
+
+    def error(self, message: str, *args, **kwargs) -> None:
+        """Équivalent de `logging.Logger.error`."""
+        self._stdlib_log(LogLevel.ERROR, message, args, kwargs, default_event="error")
+
+    def critical(self, message: str, *args, **kwargs) -> None:
+        """Équivalent de `logging.Logger.critical`."""
+        self._stdlib_log(LogLevel.CRITICAL, message, args, kwargs, default_event="critical")
+
+    def exception(self, message: str, *args, **kwargs) -> None:
+        """Équivalent de `logging.Logger.exception` (log ERROR + traceback)."""
+        # `logging.exception` capture toujours le traceback courant
+        kwargs["exc_info"] = True
+        self._stdlib_log(LogLevel.ERROR, message, args, kwargs, default_event="exception")
+
+    def _stdlib_log(
+        self,
+        level: LogLevel,
+        message: str,
+        args: tuple,
+        kwargs: Dict[str, Any],
+        default_event: str = "log",
+    ) -> None:
+        """
+        Implémentation commune aux méthodes compatibles `logging`.
+
+        Args:
+            level: Niveau de log cible
+            message: Message (peut contenir des `%s` si `args` est fourni)
+            args: Arguments de formatage posés (style logging)
+            kwargs: Contexte additionnel ; la clé `event` fixe le type d'événement
+            default_event: Type d'événement par défaut
+        """
+        event_type = kwargs.pop("event", default_event)
+        exc = kwargs.pop("exc_info", None)
+        error = kwargs.pop("error", None)
+
+        if args:
+            try:
+                message = message % args
+            except (TypeError, ValueError):
+                message = " ".join([message] + [str(a) for a in args])
+
+        extra: Dict[str, Any] = {k: v for k, v in kwargs.items() if k != "extra"}
+        extra.update(kwargs.get("extra") or {})
+
+        if error:
+            extra["error_type"] = type(error).__name__
+            extra["error_details"] = str(error)
+            extra["stack_trace"] = traceback.format_exc() if error.__traceback__ else None
+        elif exc:
+            extra["stack_trace"] = traceback.format_exc()
+
+        self.log_event(event_type, message, level, **extra)
+        if level == LogLevel.ERROR:
+            self._error_count += 1
     
     # ==========================================================================
     # LOGS SPÉCIALISÉS
