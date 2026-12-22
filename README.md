@@ -137,6 +137,23 @@ forge install OpenZeppelin/openzeppelin-contracts --no-commit
 npm install
 ```
 
+Le dashboard Next.js vit a la racine (`app/`, `components/`, `lib/`). Il
+attaque l'API FastAPI sur `http://localhost:8000` (surchargeable via
+`NEXT_PUBLIC_API_URL`). Lancement :
+
+```bash
+npm run dev        # http://localhost:3000
+```
+
+Pages disponibles :
+
+- `/` — vue d'ensemble (workflows recents, lancement, audit demo)
+- `/tasks/{taskId}` — revue HITL avec **diff side-by-side** (code de
+  reference vs code genere) et boutons Approuver / Rejeter.
+
+Endpoints utilises : `/api/workflows/`, `/api/security/audit`,
+`/api/artifacts/`, `/api/diffs/{taskId}`.
+
 ### 5. Démarrer l'infrastructure Docker
 
 ```bash
@@ -297,9 +314,9 @@ python scripts/run_slither.py
 python scripts/run_halmos.py
 
 # Exécuter le pipeline complet via l'API
-curl -X POST http://localhost:8000/api/pipeline/run \
+curl -X POST http://localhost:8000/api/workflows/execute \
   -H "Content-Type: application/json" \
-  -d @project_config.yaml
+  -d '{"project_id": "proj_123"}'
 ```
 
 ### CLI
@@ -329,29 +346,45 @@ python -m src.cli profile delete --name dev
 
 | Endpoint | Méthode | Description |
 |----------|---------|-------------|
-| `/health` | GET | Vérification de santé |
-| `/api/pipeline/run` | POST | Lancer un pipeline |
-| `/api/pipeline/{id}` | GET | Statut d'un pipeline |
-| `/api/tasks` | GET | Liste des tâches |
-| `/api/tasks/{id}` | GET | Détail d'une tâche |
-| `/api/security/report/{task_id}` | GET | Rapport de sécurité |
-| `/api/metrics` | GET | Métriques Prometheus |
-| `/docs` | GET | Documentation Swagger |
+| `/api/health` | GET | Vérification de santé |
+| `/api/status` | GET | Statut global |
+| `/api/metrics` | GET | Métriques |
+| `/api/projects/` | GET/POST | Projets |
+| `/api/projects/{id}` | GET/PUT/PATCH/DELETE | Détail / mise à jour |
+| `/api/tasks/` | GET/POST | Tâches |
+| `/api/tasks/{id}` | GET/PUT/DELETE | Détail d'une tâche |
+| `/api/tasks/{id}/human-validate` | POST | Validation humaine (HITL) |
+| `/api/tasks/{id}/retry` | POST | Relancer une tâche |
+| `/api/tasks/{id}/cancel` | POST | Annuler une tâche |
+| `/api/workflows/execute` | POST | Exécuter le DAG d'un projet |
+| `/api/workflows/plan` | POST | Planifier (ArchitectAgent) |
+| `/api/workflows/` | GET | Exécutions récentes |
+| `/api/workflows/{id}` | GET | Statut d'une exécution |
+| `/api/security/audit` | POST | Audit de sécurité (Slither/Halmos/Forge réels) |
+| `/api/security/reports` | GET | Derniers audits |
+| `/api/artifacts/` | GET | Liste des artefacts |
+| `/api/artifacts/{id}` | GET | Détail d'un artefact |
+| `/api/diffs/{task_id}` | GET | Diff side-by-side (revue HITL) |
+| `/api/diffs/{task_id}/unified` | GET | Diff unifié |
+| `/ws` | WebSocket | Événements temps réel |
+| `/api/docs` | GET | Documentation Swagger |
+| `/api/openapi.json` | GET | Schéma OpenAPI |
 
 Exemple :
 
 ```bash
-# Lancer un pipeline
-curl -X POST http://localhost:8000/api/pipeline/run \
+# Exécuter le pipeline d'un projet
+curl -X POST http://localhost:8000/api/workflows/execute \
   -H "Content-Type: application/json" \
-  -d '{
-    "project": "SecureVault",
-    "chain": "ethereum",
-    "tasks": ["T01", "T02", "T03", "T04"]
-  }'
+  -d '{"project_id": "proj_123"}'
 
-# Consulter le rapport de sécurité
-curl http://localhost:8000/api/security/report/test_task_001 | jq
+# Auditer un code Solidity
+curl -X POST http://localhost:8000/api/security/audit \
+  -H "Content-Type: application/json" \
+  -d '{"code": "pragma solidity ^0.8.24; contract T {}", "contract_name": "T", "level": "level_1"}'
+
+# Consulter le diff d'une tâche (revue HITL)
+curl http://localhost:8000/api/diffs/task_001
 ```
 
 ---

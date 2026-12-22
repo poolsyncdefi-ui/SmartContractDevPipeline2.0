@@ -139,18 +139,23 @@ if ($gitVersion) {
     exit 1
 }
 
-# Vérifier le remote
+# Verifier le remote
+# IMPORTANT : l'URL du remote ne contient JAMAIS le token. Un token dans
+# `.git/config` est lisible par tout outil et survit aux rotations.
+# Le token n'est injecte que pour la commande `git push` (URL ephemere).
+$repoUrl = "https://github.com/poolsyncdefi-ui/SmartContractDevPipeline2.0.git"
+
 $remoteUrl = git remote get-url origin 2>$null
 if (-not $remoteUrl) {
-    Write-Host "  Remote 'origin' non configure" -ForegroundColor Red
-    Write-Host "  Configuration du remote avec token..." -ForegroundColor Yellow
-    git remote add origin https://$($GITHUB_TOKEN)@github.com/poolsyncdefi-ui/SmartContractDevPipeline2.0.git
-    Write-Host "  Remote configure" -ForegroundColor Green
+    Write-Host "  Remote 'origin' non configure" -ForegroundColor Yellow
+    git remote add origin $repoUrl
+    Write-Host "  Remote configure (URL sans token)" -ForegroundColor Green
+} elseif ($remoteUrl -match '//[^/@]+@') {
+    Write-Host "  Remote contenait un token en clair : nettoyage..." -ForegroundColor Yellow
+    git remote set-url origin $repoUrl
+    Write-Host "  Remote nettoye (URL sans token)" -ForegroundColor Green
 } else {
-    # Mettre à jour le remote avec le token
-    Write-Host "  Mise a jour du remote avec le token..." -ForegroundColor Gray
-    git remote set-url origin https://$($GITHUB_TOKEN)@github.com/poolsyncdefi-ui/SmartContractDevPipeline2.0.git
-    Write-Host "  Remote mis a jour" -ForegroundColor Green
+    Write-Host "  Remote deja propre (URL sans token)" -ForegroundColor Green
 }
 
 Write-Host ""
@@ -240,9 +245,13 @@ if (-not $branch) {
 
 Write-Host "  Branche : $branch" -ForegroundColor Gray
 
-# Push (le remote est déjà configuré avec le token)
+# L'URL du remote ne contient pas le token : on l'injecte uniquement pour
+# cette commande via `-c url.<auth>.insteadOf=<repo>`, ce qui laisse
+# `.git/config` intact (le token n'y est jamais ecrit).
+$authUrl = "https://$($GITHUB_TOKEN)@github.com/poolsyncdefi-ui/SmartContractDevPipeline2.0.git"
+
 Write-Host "  Push en cours..." -ForegroundColor Gray
-$pushResult = git push origin $branch 2>&1
+$pushResult = git -c "url.$authUrl.insteadOf=$repoUrl" push origin $branch 2>&1
 
 if ($LASTEXITCODE -eq 0) {
     Write-Host "  Push reussi !" -ForegroundColor Green
@@ -250,11 +259,9 @@ if ($LASTEXITCODE -eq 0) {
 } else {
     Write-Host "  Erreur lors du push" -ForegroundColor Red
     Write-Host "  $pushResult" -ForegroundColor Red
-    
     # Tentative avec upstream
     Write-Host "  Tentative avec upstream..." -ForegroundColor Yellow
-    $pushResult = git push --set-upstream origin $branch 2>&1
-    
+    $pushResult = git -c "url.$authUrl.insteadOf=$repoUrl" push --set-upstream origin $branch 2>&1
     if ($LASTEXITCODE -eq 0) {
         Write-Host "  Push reussi !" -ForegroundColor Green
         $pushSuccess = $true

@@ -239,32 +239,43 @@ def with_retry(
 async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
     """
     Fournit une session de base de données asynchrone pour les endpoints FastAPI.
-    
+
+    Les erreurs de création de session sont converties en `StorageError`,
+    mais les exceptions levées PAR L'ENDPOINT (y compris `HTTPException`)
+    sont propagées telles quelles : le `yield` se trouve dans un
+    `try/except`, et un `except Exception` englobant transformerait tout
+    `HTTPException(404)` en `StorageError` (500).
+
     Yields:
         AsyncSession: Session de base de données
-    
+
     Raises:
         StorageError: Si la session ne peut pas être créée
     """
     session = None
     try:
         session = AsyncSessionLocal()
-        _db_metrics.record_connection()
-        logger.debug("📊 Session de base de données créée")
-        yield session
     except Exception as e:
         logger.error(f"❌ Erreur lors de la création de la session: {e}")
         _db_metrics.record_error()
-        if session:
-            await session.rollback()
         raise StorageError(
             message=f"Failed to create database session: {e}",
             operation="get_session"
         )
+
+    _db_metrics.record_connection()
+    logger.debug("📊 Session de base de données créée")
+
+    try:
+        yield session
     finally:
-        if session:
+        # Fermeture systématique, sans masquer l'exception de l'endpoint
+        try:
             await session.close()
             logger.debug("📊 Session de base de données fermée")
+        except Exception as e:
+            logger.error(f"❌ Erreur lors de la fermeture de la session: {e}")
+            _db_metrics.record_error()
 
 
 @asynccontextmanager
@@ -272,29 +283,35 @@ async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
     """
     Context manager pour une session de base de données asynchrone.
     Utile pour les opérations hors API.
-    
+
+    Comme `get_async_db`, seules les erreurs de création sont converties en
+    `StorageError` ; les exceptions du bloc appelant sont propagees.
+
     Yields:
         AsyncSession: Session de base de données
     """
-    session = None
     try:
         session = AsyncSessionLocal()
-        _db_metrics.record_connection()
-        logger.debug("📊 Session de base de données créée (context manager)")
-        yield session
     except Exception as e:
         logger.error(f"❌ Erreur lors de la session context manager: {e}")
         _db_metrics.record_error()
-        if session:
-            await session.rollback()
         raise StorageError(
             message=f"Database session error: {e}",
             operation="context_session"
         )
+
+    _db_metrics.record_connection()
+    logger.debug("📊 Session de base de données créée (context manager)")
+
+    try:
+        yield session
     finally:
-        if session:
+        try:
             await session.close()
             logger.debug("📊 Session de base de données fermée (context manager)")
+        except Exception as e:
+            logger.error(f"❌ Erreur lors de la fermeture de la session: {e}")
+            _db_metrics.record_error()
 
 
 async def get_session() -> AsyncSession:

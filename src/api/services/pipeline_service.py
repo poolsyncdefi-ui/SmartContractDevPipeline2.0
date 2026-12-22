@@ -89,6 +89,8 @@ class ExecutionResult:
     total: int = 0
     duration: float = 0.0
     error: Optional[str] = None
+    #: Resultats individuels par tache (`task_id` -> resultat de l'agent)
+    task_results: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -100,6 +102,7 @@ class ExecutionResult:
             "total": self.total,
             "duration": self.duration,
             "error": self.error,
+            "tasks_with_result": len(self.task_results),
         }
 
 
@@ -175,6 +178,34 @@ class PipelineService:
         self._architect = architect_agent
         self._git = git_sync_manager
         self._max_parallel = max_parallel
+
+        #: Registre des dernieres executions, indexe par workflow_id.
+        #: Permet a `GET /workflows/{id}` de repondre sans re-executer.
+        self._executions: Dict[str, ExecutionResult] = {}
+
+    def get_execution(self, workflow_id: str) -> Optional[ExecutionResult]:
+        """
+        Retourne le dernier resultat connu d'un workflow.
+
+        Args:
+            workflow_id: Identifiant du workflow.
+
+        Returns:
+            Optional[ExecutionResult]: Resultat, ou None si inconnu.
+        """
+        return self._executions.get(workflow_id)
+
+    def list_executions(self, limit: int = 20) -> List[ExecutionResult]:
+        """
+        Retourne les dernieres executions (les plus recentes d'abord).
+
+        Args:
+            limit: Nombre maximal d'entrees.
+
+        Returns:
+            List[ExecutionResult]: Executions connues.
+        """
+        return list(self._executions.values())[-limit:][::-1]
 
     # -------------------------------------------------------------------------
     # ACCESSEURS PARESSEUX
@@ -383,9 +414,24 @@ class PipelineService:
         Returns:
             ExecutionResult: Bilan d'execution.
         """
+        # Bus d'evenements partage : les evenements du moteur sont relayes
+        # vers le WebSocket par l'EventBridge (dashboard temps reel).
+        bus = None
+        try:
+            from src.communication.event_bridge import get_event_bus
+
+            bus = await get_event_bus()
+        except Exception as exc:
+            _logger.log_warning(
+                f"Event bus unavailable, workflow events will not reach WebSocket: {exc}",
+                event="event_bus_unavailable",
+                workflow_id=workflow_id,
+            )
+
         engine = WorkflowEngine(
             agents=agents or {},
             max_parallel=self._max_parallel,
+            bus=bus,
         )
 
         for task in tasks or []:
@@ -441,6 +487,7 @@ class PipelineService:
             failed=int(failed or 0),
             total=int(total or 0),
             duration=duration,
+            task_results=self._collect_task_results(engine),
         )
 
         _logger.log_info(
@@ -450,7 +497,28 @@ class PipelineService:
             completed=execution.completed,
             failed=execution.failed,
         )
+        self._executions[workflow_id] = execution
         return execution
+
+    @staticmethod
+    def _collect_task_results(engine: Any) -> Dict[str, Any]:
+        """
+        Extrait les resultats individuels des taches d'un WorkflowEngine.
+
+        Args:
+            engine: Instance de WorkflowEngine apres execution.
+
+        Returns:
+            Dict[str, Any]: `task_id` -> resultat de l'agent.
+        """
+        results: Dict[str, Any] = {}
+        execution = getattr(engine, "execution", None)
+        tasks = getattr(execution, "tasks", None) or {}
+        for task_id, task in tasks.items():
+            result = getattr(task, "result", None)
+            if result is not None:
+                results[task_id] = result
+        return results
 
     async def run_agent(
         self,
@@ -852,7 +920,19 @@ class PipelineService:
         project_id = workflow_id.removeprefix("wf_")
         tasks = await self._load_project_tasks(session, project_id)
 
+        from src.persistence.models_orm import Artifact
+
         for task in tasks:
+            # Persiste le resultat produit par l'agent (utilise par le diff
+            # et le HITL). Sans cela, le resultat ne vivait qu'en memoire.
+            task_result = result.task_results.get(task.id)
+            if task_result is not None and task.result is None:
+                task.result = task_result
+
+            # Persiste les artefacts (code, tests, documentation) en base pour
+            # que /api/artifacts et le diff les retrouvent.
+            self._persist_artifacts(session, task)
+
             if task.state == TaskState.WAITING_HUMAN_VALIDATION:
                 continue
             if result.success:
@@ -863,6 +943,48 @@ class PipelineService:
                     task.state = TaskState.FAILED
 
         await session.commit()
+
+    def _persist_artifacts(self, session: AsyncSession, task: TaskModel) -> List[Any]:
+        """
+        Cree les lignes `Artifact` correspondant au resultat d'une tache.
+
+        Le type est deduit du chemin (`test/` -> test, `.sol` -> solidity,
+        `.md` -> doc, ...) car la contrainte SQL `chk_artifact_type` n'accepte
+        qu'un jeu de valeurs ferme.
+
+        Args:
+            session: Session SQLAlchemy active.
+            task: Tache dont on persiste les artefacts.
+
+        Returns:
+            List[Any]: Lignes `Artifact` ajoutees a la session.
+        """
+        from src.persistence.models_orm import Artifact
+
+        if not isinstance(task.result, dict):
+            return []
+
+        created: List[Any] = []
+        for path, content in _iter_artifacts(task.result):
+            artifact = Artifact(
+                task_id=task.id,
+                project_id=task.project_id,
+                type=_artifact_type_for_path(path),
+                name=path,
+                content=content,
+                meta_data={"path": path},
+            )
+            session.add(artifact)
+            created.append(artifact)
+
+        if created:
+            _logger.log_debug(
+                f"Persisted {len(created)} artifact(s) for task {task.id}",
+                event="artifacts_persisted",
+                task_id=task.id,
+                count=len(created),
+            )
+        return created
 
     # -------------------------------------------------------------------------
     # PHASE 2ter : EXECUTION D'UNE TACHE UNIQUE
@@ -877,6 +999,39 @@ def _safe_slug(value: str) -> str:
     """Transforme une chaine en nom de dossier sur."""
     cleaned = "".join(c if c.isalnum() or c in "-_." else "_" for c in str(value))
     return cleaned.strip("._") or "project"
+
+
+def _artifact_type_for_path(path: str) -> str:
+    """
+    Deduit le type d'artefact (contraint par `chk_artifact_type`) d'un chemin.
+
+    La contrainte SQL n'accepte que : solidity, test, doc, abi, bytecode,
+    config, report, other.
+
+    Args:
+        path: Chemin relatif de l'artefact.
+
+    Returns:
+        str: Type d'artefact valide.
+    """
+    lowered = str(path).lower()
+    if lowered.startswith("test/") or lowered.endswith(".t.sol"):
+        return "test"
+    if "report" in lowered or lowered.endswith(".pdf"):
+        return "report"
+    if lowered.endswith(".md"):
+        return "doc"
+    if lowered.endswith(".sol"):
+        return "solidity"
+    if lowered.endswith((".rst", ".txt")):
+        return "doc"
+    if lowered.endswith(".json") and "abi" in lowered:
+        return "abi"
+    if lowered.endswith((".yaml", ".yml", ".toml", ".ini", ".cfg")):
+        return "config"
+    if lowered.endswith((".bin", ".hex")):
+        return "bytecode"
+    return "other"
 
 
 def _priority_to_int(priority: Any) -> int:
@@ -915,6 +1070,7 @@ def _iter_artifacts(result: Any):
 
     # Champs de commodite produits par Developer/Tester agents
     shortcuts = {
+        "code": "contracts/generated.sol",
         "contract_code": "contracts/generated.sol",
         "solidity_code": "contracts/generated.sol",
         "test_code": "test/generated.t.sol",

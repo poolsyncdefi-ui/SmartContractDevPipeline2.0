@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 from contextlib import asynccontextmanager
 import logging
 import time
@@ -22,7 +23,7 @@ from typing import Dict, Any, Optional
 from datetime import datetime, timezone
 
 from src.config.settings import settings
-from src.api.routers import projects, tasks
+from src.api.routers import artifacts, diffs, projects, security, tasks, workflows
 from src.api.websockets import notifier
 from src.db.database import check_db_connection, close_db_connection, get_async_db
 from src.core.exceptions import PipelineError
@@ -52,14 +53,17 @@ _app_logger = StructuredLogger(
 # MIDDLEWARE
 # ==============================================================================
 
-class RequestLoggingMiddleware:
+class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """
     Middleware de logging des requêtes avec métriques.
+
+    Hérite de `BaseHTTPMiddleware` : `app.add_middleware()` attend une classe
+    dont le constructeur prend `app` et qui expose la signature ASGI
+    `(scope, receive, send)`. Un middleware « nu » avec
+    `__call__(request, call_next)` provoquait
+    `TypeError: takes 3 positional arguments but 4 were given`.
     """
-    def __init__(self, app):
-        self.app = app
-    
-    async def __call__(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next):
         start_time = time.time()
         response = await call_next(request)
         duration = time.time() - start_time
@@ -81,16 +85,19 @@ class RequestLoggingMiddleware:
         return response
 
 
-class RateLimitMiddleware:
+class RateLimitMiddleware(BaseHTTPMiddleware):
     """
     Middleware de rate limiting simple.
+
+    Hérite de `BaseHTTPMiddleware` pour être compatible avec
+    `app.add_middleware(RateLimitMiddleware, ...)` (signature ASGI).
     """
     def __init__(self, app, requests_per_minute: int = 60):
-        self.app = app
+        super().__init__(app)
         self.requests_per_minute = requests_per_minute
         self._clients: Dict[str, list] = {}
-    
-    async def __call__(self, request: Request, call_next):
+
+    async def dispatch(self, request: Request, call_next):
         client_ip = request.client.host if request.client else "unknown"
         now = time.time()
         
@@ -172,6 +179,20 @@ async def lifespan(app: FastAPI):
         kb = KnowledgeBase()
         _app_logger.log_info("Knowledge Base initialized", "kb_initialized")
         logger.info("✅ Knowledge Base initialized")
+
+        # Pont MessageBus -> WebSocket : demarre le bus d'evenements pour que
+        # la progression du pipeline soit diffusee aux clients connectes.
+        try:
+            from src.communication.event_bridge import event_bridge
+
+            await event_bridge.ensure_started()
+            _app_logger.log_info("Event bridge started", "event_bridge_started")
+            logger.info("✅ Event bridge (MessageBus -> WebSocket) started")
+        except Exception as e:
+            _app_logger.log_warning(
+                f"Event bridge unavailable: {e}", "event_bridge_unavailable"
+            )
+            logger.warning(f"⚠️ Event bridge unavailable: {e}")
         
     except Exception as e:
         _app_logger.log_error("Component initialization error", e, "component_init_error")
@@ -227,6 +248,17 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         _app_logger.log_error("Error stopping WebSocket notifier", e, "ws_stop_error")
         logger.error(f"❌ Error stopping WebSocket notifier: {e}")
+
+    # Arrêter le pont d'événements (MessageBus)
+    try:
+        from src.communication.event_bridge import event_bridge
+
+        await event_bridge.stop()
+        _app_logger.log_info("Event bridge stopped", "event_bridge_stopped")
+        logger.info("✅ Event bridge stopped")
+    except Exception as e:
+        _app_logger.log_warning(f"Error stopping event bridge: {e}", "event_bridge_stop_error")
+        logger.warning(f"⚠️ Error stopping event bridge: {e}")
     
     _app_logger.log_info("Shutdown complete", "shutdown_completed")
     logger.info("✅ Shutdown complete")
@@ -506,6 +538,10 @@ async def get_metrics():
 # Routers API
 app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
 app.include_router(tasks.router, prefix="/api/tasks", tags=["tasks"])
+app.include_router(workflows.router, prefix="/api/workflows", tags=["workflows"])
+app.include_router(security.router, prefix="/api/security", tags=["security"])
+app.include_router(artifacts.router, prefix="/api/artifacts", tags=["artifacts"])
+app.include_router(diffs.router, prefix="/api/diffs", tags=["diffs"])
 
 # WebSocket
 app.include_router(notifier.router, tags=["websocket"])

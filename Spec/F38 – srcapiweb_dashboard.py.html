@@ -136,4 +136,14 @@ curl http://localhost:8000/api/metrics
     <li>Endpoints d'observabilité (`/api/health`, `/api/status`, `/api/metrics`) validant l'ensemble de la stack technique[cite: 15].</li>
     <li>Gestion centralisée et robuste du cycle de vie et des exceptions applicatives[cite: 15].</li>
   </ul>
+
+  <h4>Routers API supplementaires (alignement code)</h4>
+  <ul>
+    <li><code>workflows</code> (prefixe <code>/api/workflows</code>) : <code>POST /execute</code>, <code>POST /plan</code>, <code>GET /</code>, <code>GET /{workflow_id}</code>.</li>
+    <li><code>security</code> (<code>/api/security</code>) : <code>POST /audit</code> (outils reels), <code>GET /reports</code>.</li>
+    <li><code>artifacts</code> (<code>/api/artifacts</code>) : <code>GET /</code> (filtres type/tache/projet), <code>GET /{id}</code>.</li>
+    <li><code>diffs</code> (<code>/api/diffs</code>) : <code>GET /{task_id}</code> (diff side-by-side), <code>GET /{task_id}/unified</code> (diff unifie).</li>
+    <li><strong>Middlewares :</strong> <code>RequestLoggingMiddleware</code> et <code>RateLimitMiddleware</code> heritent de <code>BaseHTTPMiddleware</code> (signature ASGI ; sinon <code>TypeError</code> au demarrage).</li>
+    <li><strong>Sessions :</strong> <code>get_async_db</code> ne convertit plus les <code>HTTPException</code> des endpoints en <code>StorageError</code>.</li>
+  </ul>
 </div>
